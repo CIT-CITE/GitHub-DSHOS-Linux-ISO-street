@@ -51,3 +51,11 @@ rootfs 默认（镜像不可免密登录，建议正式发布时务必设置）�
 
 - 仓库由 DSH 从 WorkBuddy 项目 `C:\Users\yhd67\WorkBuddy\2026-11-30-20-17-00\dsh-os-linux` 导入。
 - 构建脚本中已移除硬编码密码，改为环境变量注入。
+
+## 故障排查
+
+若 Actions 的 `Build minimal bootable ISO` 步骤失败（build.sh 报 apt-get 安装失败）：
+
+- 查看该 step 日志中失败的具体包（apt 输出通常带 `Unable to locate package` / `E:` 行）；
+- 常见原因：`PKGS` 里包含不在 Debian bookworm main 中的软件包，或 debootstrap 的 `--include` 中有拼写错误。
+- 修正 `build.sh` 的 `PKGS` 后推送到 main 即可重新触发构建，或在 Actions 页面手动 `Run workflow`。
