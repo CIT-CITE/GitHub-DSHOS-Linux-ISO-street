@@ -1,0 +1,1057 @@
+/* ============================================================
+   dsh OS — Window manager / desktop shell
+   ============================================================ */
+window.DSH = window.DSH || {};
+(function (D) {
+  'use strict';
+
+  function q(s, r) { return (r || document).querySelector(s); }
+  function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  /* ---------------- Persistent state ---------------- */
+  var DEFAULTS = {
+    theme: 'light', wallpaper: 0, customWallpaper: null, accent: '#0a84ff', dockSize: 54,
+    magnify: true, dots: true, seconds: false, boot: true, widgets: true, brightness: 80
+  };
+  var state = Object.assign({}, DEFAULTS, D.store('state') || {});
+  var windows = new Map();
+  var winSeq = 0, zTop = 20, activeWin = null, currentMenu = null, currentMenuItems = null;
+  var dock = q('#dock'), wp = q('#wallpaper'), desktop = q('#desktop');
+
+  var os = {
+    state: state, windows: windows,
+    open: open, close: closeWin, minimize: minimizeWin, maximize: maximizeWin,
+    setTheme: setTheme, setWallpaper: setWallpaper, setCustomWallpaper: setCustomWallpaper,
+    save: save, applySettings: applySettings,
+    reset: resetSettings, toast: toast, notify: notify, spotlight: showSpotlight,
+    launchpad: showLaunchpad, lock: lockScreen, reboot: reboot, contextMenu: showContextMenu
+  };
+  D.os = os;
+
+  function save() { D.store('state', state); }
+
+  function applySettings() {
+    document.body.dataset.theme = state.theme;
+    document.body.dataset.wallpaper = String(state.wallpaper);
+    document.documentElement.style.setProperty('--accent', state.accent);
+    if (state.customWallpaper) {
+      wp.className = 'wp-custom';
+      wp.style.backgroundImage = state.customWallpaper;
+    } else {
+      wp.className = 'wp-' + state.wallpaper;
+      wp.style.backgroundImage = '';
+    }
+    applyBrightness();
+    dock.style.setProperty('--dock-size', state.dockSize + 'px');
+    q('#widgets').style.display = state.widgets ? '' : 'none';
+    document.body.classList.toggle('no-dots', !state.dots);
+    tickClock();
+    if (q('#control') && !q('#control').classList.contains('hidden')) renderControl();
+  }
+  function applyBrightness() {
+    var base = state.theme === 'dark' ? 0.62 : 1;
+    var b = base * (0.72 + state.brightness / 100 * 0.35);
+    wp.style.filter = 'brightness(' + b.toFixed(2) + ') saturate(' + (state.theme === 'dark' ? .9 : 1) + ')';
+  }
+  function setTheme(t) {
+    state.theme = (t === 'dark' ? 'dark' : 'light');
+    save(); applySettings();
+    toast('外观', state.theme === 'dark' ? '已切换到深色模式' : '已切换到浅色模式', state.theme === 'dark' ? 'moon' : 'sun');
+  }
+  function setWallpaper(i) {
+    state.wallpaper = clamp(+i, 0, 3);
+    state.customWallpaper = null;
+    save(); applySettings();
+    toast('墙纸', '桌面背景已更换', 'wallpaper');
+  }
+  function setCustomWallpaper(gradient) {
+    state.customWallpaper = String(gradient || '');
+    save(); applySettings();
+    toast('墙纸', '已将内置照片设为桌面背景', 'wallpaper');
+  }
+  function resetSettings() {
+    Object.keys(DEFAULTS).forEach(function (k) { state[k] = DEFAULTS[k]; });
+    save(); applySettings(); renderDock(); renderDesktopIcons();
+  }
+
+  /* ---------------- Clock ---------------- */
+  var WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function tickClock() {
+    var d = new Date(), h = pad(d.getHours()), m = pad(d.getMinutes()), s = pad(d.getSeconds());
+    var menustr = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()] + ' ' + h + ':' + m + (state.seconds ? ':' + s : '');
+    q('#mb-clock').textContent = menustr;
+    var lt = q('#lock-time'), ld = q('#lock-date');
+    if (lt) lt.textContent = h + ':' + m;
+    if (ld) ld.textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()];
+    var wc = q('[data-wg-clock]'), wd = q('[data-wg-date]');
+    if (wc) wc.textContent = h + ':' + m;
+    if (wd) wd.textContent = WD[d.getDay()] + ' · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+
+  /* ---------------- Toast & Notifications ---------------- */
+  function toast(title, text, icon) {
+    var box = q('#toasts');
+    while (box.children.length >= 3) box.firstChild.remove();
+    var el = document.createElement('div');
+    el.className = 'toast';
+    D.setHTML(el, '<div class="t-icon">' + D.icon(icon || 'info') + '</div><div><div class="t-title">' + D.esc(title) +
+      '</div><div class="t-text">' + D.esc(text) + '</div></div>');
+    q('#toasts').appendChild(el);
+    setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 320); }, 3200);
+  }
+  var notifications = [
+    { t: '欢迎使用 dsh OS', x: '桌面已准备就绪，试试 Ctrl / ⌘ + 空格 打开聚焦搜索。', i: 'sparkles', time: '刚刚' },
+    { t: '系统已更新', x: 'dsh OS 1.0.8 安装完成，全部内置应用运行正常。', i: 'gear', time: '今天 20:17' }
+  ];
+  function renderNotifs() {
+    var box = q('#notif-list');
+    D.setHTML(box, notifications.length ? notifications.map(function (n) {
+      return '<div class="notif-card"><div class="nc-icon">' + D.icon(n.i) + '</div><div class="nc-body">' +
+        '<div class="nc-title">' + D.esc(n.t) + '</div><div class="nc-text">' + D.esc(n.x) + '</div>' +
+        '<div class="nc-time">' + D.esc(n.time) + '</div></div></div>';
+    }).join('') : '<div class="notif-empty">没有新通知</div>');
+  }
+  function notify(title, text) {
+    notifications.unshift({ t: title, x: text, i: 'bell', time: '刚刚' });
+    renderNotifs(); toast(title, text, 'bell');
+  }
+
+  /* ---------------- Window manager ---------------- */
+  function appTitle(app, opts) { return (opts && opts.title) || app.name; }
+
+  function open(id, opts) {
+    var app = D.appById[id];
+    if (!app) { toast('dsh OS', '未找到应用：' + id, 'info'); return; }
+    if (app.special) { showLaunchpad(); return; }
+    opts = opts || {};
+    if (!opts.forceNew && opts.content === undefined) {
+      var found = null;
+      windows.forEach(function (w) { if (w.appId === id && !w.closing && !found) found = w; });
+      if (found) { if (found.minimized) restoreWin(found); focusWin(found); return found; }
+    }
+    return createWindow(app, opts);
+  }
+
+  function createWindow(app, opts) {
+    var id = 'w' + (++winSeq), n = windows.size;
+    var w = Math.min(app.w || 600, window.innerWidth - 40);
+    var h = Math.min(app.h || 400, window.innerHeight - 130);
+    var spot = [[0.16, 0.07], [0.40, 0.12], [0.26, 0.27], [0.46, 0.19], [0.20, 0.16], [0.34, 0.23]][n % 6];
+    var left = clamp(Math.round(window.innerWidth * spot[0]), 12, Math.max(12, window.innerWidth - w - 12));
+    var top = clamp(Math.round(window.innerHeight * spot[1]), 32, Math.max(32, window.innerHeight - h - 90));
+
+    var el = document.createElement('div');
+    el.className = 'window opening';
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+    el.style.width = w + 'px'; el.style.height = h + 'px';
+    el.style.zIndex = ++zTop;
+    D.setHTML(el, '<div class="titlebar">' +
+        '<div class="traffic">' +
+          '<button class="light l-red" data-w="close" title="关闭">' + D.icon('x') + '</button>' +
+          '<button class="light l-yellow" data-w="min" title="最小化">' + D.icon('minus') + '</button>' +
+          '<button class="light l-green" data-w="max" title="最大化">' + D.icon('plus') + '</button>' +
+        '</div>' +
+        '<div class="win-title">' + D.esc(appTitle(app, opts)) + '</div>' +
+        '<div class="win-title-right"><span class="win-badge">dsh OS</span></div>' +
+      '</div>' +
+      '<div class="window-body"></div>' +
+      '<div class="resize-handle"></div>');
+
+    var win = {
+      id: id, appId: app.id, el: el, body: q('.window-body', el),
+      titleEl: q('.win-title', el), opts: opts,
+      minimized: false, maximized: false, closing: false, restoreRect: null, onClose: null
+    };
+    D.setHTML(win.body, app.render(win));
+    q('#windows').appendChild(el);
+    windows.set(id, win);
+    try { app.init(win); } catch (err) { console.error('[dsh OS] app init error:', app.id, err); }
+    focusWin(win);
+    bindWindow(win);
+    renderDock();
+    setTimeout(function () { el.classList.remove('opening'); }, 320);
+    return win;
+  }
+
+  function focusWin(win) {
+    if (!win || win.closing) return;
+    windows.forEach(function (w) { w.el.classList.add('inactive'); });
+    win.el.classList.remove('inactive');
+    win.el.style.zIndex = ++zTop;
+    activeWin = win;
+    q('#mb-appname').textContent = D.appById[win.appId].name;
+    updateDockDots();
+  }
+
+  function topmost() {
+    var best = null;
+    windows.forEach(function (w) { if (!w.closing && !w.minimized && (!best || +w.el.style.zIndex > +best.el.style.zIndex)) best = w; });
+    return best;
+  }
+
+  function closeWin(win) {
+    if (!win || win.closing) return;
+    win.closing = true;
+    if (win.onClose) { try { win.onClose(); } catch (e) { } }
+    win.el.style.transition = 'transform .2s ease, opacity .2s ease';
+    win.el.style.transform = 'scale(.93)';
+    win.el.style.opacity = '0';
+    setTimeout(function () {
+      win.el.remove(); windows.delete(win.id); renderDock(); updateDockHide();
+      if (activeWin === win) {
+        activeWin = null;
+        var t = topmost();
+        if (t) focusWin(t); else q('#mb-appname').textContent = '访达';
+      }
+    }, 210);
+  }
+
+  function minimizeWin(win) {
+    if (!win || win.minimized) return;
+    win.minimized = true;
+    var r = win.el.getBoundingClientRect();
+    var target = dock.getBoundingClientRect();
+    win.el.style.transition = 'transform .34s cubic-bezier(.4,0,.7,.4), opacity .3s ease';
+    win.el.style.transformOrigin = 'bottom left';
+    win.el.style.transform = 'translate(' + ((target.left + target.width / 2 - r.left) / r.width * 100) + '%, ' +
+      ((target.top - r.top) / r.height * 100) + '%) scale(.04)';
+    win.el.style.opacity = '0';
+    setTimeout(function () { win.el.style.display = 'none'; }, 350);
+    renderDock(); updateDockHide();
+    var t = topmost(); if (t) focusWin(t);
+  }
+  function restoreWin(win) {
+    if (!win.minimized) return;
+    win.minimized = false;
+    win.el.style.display = '';
+    win.el.style.transition = 'none';
+    win.el.style.transform = 'scale(.9)';
+    win.el.style.opacity = '0';
+    requestAnimationFrame(function () {
+      win.el.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1), opacity .25s ease';
+      win.el.style.transform = '';
+      win.el.style.opacity = '1';
+    });
+    focusWin(win); renderDock(); updateDockHide();
+  }
+
+  function maxRect() {
+    return { l: 0, t: 28, w: window.innerWidth, h: window.innerHeight - 28 };
+  }
+  // 音乐应用全屏时隐藏 Dock，露出底部播放控制条
+  function updateDockHide() {
+    var hide = false;
+    windows.forEach(function (w) {
+      if (!w.closing && !w.minimized && w.maximized && w.appId === 'music') hide = true;
+    });
+    document.body.classList.toggle('dock-hidden', hide);
+  }
+  function maximizeWin(win) {
+    if (!win.maximized) {
+      win.restoreRect = {
+        l: win.el.style.left, t: win.el.style.top, w: win.el.style.width, h: win.el.style.height
+      };
+      win.el.classList.add('animating');
+      var r = maxRect();
+      win.el.style.left = r.l + 'px'; win.el.style.top = r.t + 'px';
+      win.el.style.width = r.w + 'px'; win.el.style.height = r.h + 'px';
+      win.el.classList.add('is-max');
+      win.maximized = true;
+      setTimeout(function () { win.el.classList.remove('animating'); }, 320);
+    } else {
+      win.el.classList.add('animating');
+      win.el.classList.remove('is-max');
+      var rr = win.restoreRect;
+      win.el.style.left = rr.l; win.el.style.top = rr.t; win.el.style.width = rr.w; win.el.style.height = rr.h;
+      win.maximized = false;
+      setTimeout(function () { win.el.classList.remove('animating'); }, 320);
+    }
+    updateDockHide();
+    focusWin(win);
+  }
+
+  function bindWindow(win) {
+    var el = win.el, bar = q('.titlebar', el);
+    el.addEventListener('pointerdown', function () { focusWin(win); });
+    q('.traffic', el).addEventListener('click', function (e) {
+      var b = e.target.closest('[data-w]'); if (!b) return;
+      e.stopPropagation();
+      if (b.dataset.w === 'close') closeWin(win);
+      if (b.dataset.w === 'min') minimizeWin(win);
+      if (b.dataset.w === 'max') maximizeWin(win);
+    });
+    bar.addEventListener('dblclick', function (e) {
+      if (e.target.closest('.traffic')) return;
+      maximizeWin(win);
+    });
+    bar.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('button') || e.target.closest('.traffic') || win.maximized) return;
+      e.preventDefault();
+      var sx = e.clientX, sy = e.clientY;
+      var ol = parseFloat(el.style.left) || 0, ot = parseFloat(el.style.top) || 0;
+      el.style.transition = 'none'; focusWin(win);
+      function mv(ev) {
+        el.style.left = clamp(ol + ev.clientX - sx, 0, window.innerWidth - 120) + 'px';
+        el.style.top = clamp(ot + ev.clientY - sy, 28, window.innerHeight - 45) + 'px';
+      }
+      function up() {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+        el.style.transition = '';
+      }
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+    });
+    var handle = q('.resize-handle', el);
+    handle.addEventListener('pointerdown', function (e) {
+      if (win.maximized) return;
+      e.preventDefault(); e.stopPropagation(); focusWin(win);
+      var sx = e.clientX, sy = e.clientY;
+      var ow = el.offsetWidth, oh = el.offsetHeight;
+      el.style.transition = 'none';
+      function mv(ev) {
+        el.style.width = clamp(ow + ev.clientX - sx, 300, window.innerWidth - 20) + 'px';
+        el.style.height = clamp(oh + ev.clientY - sy, 180, window.innerHeight - 70) + 'px';
+      }
+      function up() {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+        el.style.transition = '';
+      }
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+    });
+  }
+
+  /* ---------------- Dock ---------------- */
+  function dockItemHtml(app) {
+    var running = false;
+    windows.forEach(function (w) { if (w.appId === app.id && !w.closing) running = true; });
+    return '<div class="dock-item' + (running ? ' running' : '') + '" data-app="' + app.id + '">' +
+      '<div class="dock-tip">' + D.esc(app.name) + '</div>' +
+      '<div class="dimg">' + D.appIcon(app.icon) + '</div>' +
+      '<div class="dock-dot"></div></div>';
+  }
+  function renderDock() {
+    var html = D.apps.filter(function (a) { return a.dock && !a.dockRight; })
+      .map(dockItemHtml).join('');
+    html += '<div class="dock-sep"></div>';
+    windows.forEach(function (w) {
+      if (!w.minimized || w.closing) return;
+      html += '<div class="dock-item dock-min" data-restore="' + w.id + '">' +
+        '<div class="dock-tip">' + D.esc(w.titleEl.textContent) + '</div>' +
+        '<div class="dimg" style="padding:6px">' + D.appIcon(D.appById[w.appId].icon) + '</div></div>';
+    });
+    html += dockItemHtml(D.appById.trash);
+    D.setHTML(dock, html);
+    dock.style.setProperty('--dock-size', state.dockSize + 'px');
+  }
+  function updateDockDots() {
+    var running = {};
+    windows.forEach(function (w) { if (!w.closing) running[w.appId] = true; });
+    qa('.dock-item[data-app]', dock).forEach(function (it) {
+      it.classList.toggle('running', !!running[it.dataset.app]);
+    });
+  }
+  function bindDock() {
+    dock.addEventListener('click', function (e) {
+      var r = e.target.closest('[data-restore]');
+      if (r) { var w = windows.get(r.dataset.restore); if (w) restoreWin(w); return; }
+      var it = e.target.closest('[data-app]'); if (!it) return;
+      it.classList.add('pressed');
+      setTimeout(function () { it.classList.remove('pressed'); }, 150);
+      var id = it.dataset.app;
+      if (id === 'launchpad') showLaunchpad();
+      else open(id);
+    });
+    dock.addEventListener('pointermove', function (e) {
+      if (!state.magnify) return;
+      qa('.dock-item', dock).forEach(function (it) {
+        var r = it.getBoundingClientRect(), c = r.left + r.width / 2;
+        var dist = Math.abs(e.clientX - c);
+        var scale = 1 + 0.62 * Math.max(0, 1 - dist / 130);
+        it.style.transform = 'scale(' + scale.toFixed(3) + ') translateY(' + (-(scale - 1) * 18).toFixed(1) + 'px)';
+      });
+    });
+    dock.addEventListener('pointerleave', function () {
+      qa('.dock-item', dock).forEach(function (it) { it.style.transform = ''; });
+    });
+    dock.addEventListener('contextmenu', function (e) {
+      var it = e.target.closest('[data-app]'); if (!it) return;
+      e.preventDefault();
+      var id = it.dataset.app, app = D.appById[id];
+      showContextMenu(e.clientX, e.clientY, [
+        { t: '打开「' + app.name + '」', a: function () { open(id); } },
+        { t: '显示简介', a: function () { toast(app.name, app.en + ' · ' + app.cat, 'info'); } },
+        { sep: true },
+        { t: '最小化全部窗口', a: minimizeAll },
+        { t: '显示桌面', a: showDesktop }
+      ]);
+    });
+  }
+  function minimizeAll() { windows.forEach(function (w) { if (!w.minimized) minimizeWin(w); }); }
+  function showDesktop() { windows.forEach(function (w) { if (!w.minimized) minimizeWin(w); }); }
+
+  /* ---------------- Menu bar dropdown ---------------- */
+  var MENUS = {
+    brand: [
+      { t: '关于 dsh OS', a: function () { open('about'); } },
+      { sep: true },
+      { t: '系统设置…', a: function () { open('settings'); } },
+      { t: 'App Store…', a: function () { toast('App Store', '演示版本暂不提供应用下载', 'appstore'); } },
+      { sep: true },
+      { t: '最近使用的项目', disabled: true },
+      { sep: true },
+      { t: '锁定屏幕', short: '⌃⌘Q', a: lockScreen },
+      { t: '重新启动…', a: reboot },
+      { t: '关机…', a: shutdown },
+      { sep: true },
+      { t: '退出登录 dsh…', a: lockScreen }
+    ],
+    app: [
+      { t: '关于 dsh OS', a: function () { open('about'); } },
+      { sep: true },
+      { t: '隐藏 dsh OS', short: '⌘H', a: minimizeAll },
+      { t: '隐藏其他', a: function () { var a = activeWin; windows.forEach(function (w) { if (w !== a) minimizeWin(w); }); } },
+      { sep: true },
+      { t: '退出 dsh OS', a: shutdown }
+    ],
+    file: [
+      { t: '新建访达窗口', short: '⌘N', a: function () { open('finder', { forceNew: true }); } },
+      { t: '新建备忘录', a: function () { open('notes'); } },
+      { t: '打开启动台', a: showLaunchpad },
+      { sep: true },
+      { t: '关闭窗口', short: '⌘W', a: function () { if (activeWin) closeWin(activeWin); } }
+    ],
+    edit: [
+      { t: '撤销', short: '⌘Z', a: function () { document.execCommand('undo'); } },
+      { t: '重做', short: '⇧⌘Z', a: function () { document.execCommand('redo'); } },
+      { sep: true },
+      { t: '剪切', short: '⌘X', a: function () { document.execCommand('cut'); } },
+      { t: '拷贝', short: '⌘C', a: function () { document.execCommand('copy'); } },
+      { t: '粘贴', short: '⌘V', a: function () { document.execCommand('paste'); } },
+      { t: '全选', short: '⌘A', a: function () { document.execCommand('selectAll'); } }
+    ],
+    view: [
+      { t: '显示启动台', a: showLaunchpad },
+      { t: '聚焦搜索', short: '⌘空格', a: showSpotlight },
+      { sep: true },
+      { t: '切换深色模式', a: function () { setTheme(state.theme === 'dark' ? 'light' : 'dark'); } },
+      { t: '显示 / 隐藏小组件', a: function () { state.widgets = !state.widgets; save(); applySettings(); } },
+      { sep: true },
+      { t: '显示桌面', a: showDesktop }
+    ],
+    window: [
+      { t: '最小化', short: '⌘M', a: function () { if (activeWin) minimizeWin(activeWin); } },
+      { t: '缩放', a: function () { if (activeWin) maximizeWin(activeWin); } },
+      { sep: true },
+      { t: '全部置于顶层', a: function () { windows.forEach(function (w) { if (!w.minimized) focusWin(w); }); } },
+      { sep: true },
+      { t: '（已打开的窗口）', disabled: true }
+    ],
+    help: [
+      { t: 'dsh OS 帮助', a: function () { open('safari'); setTimeout(function () { toast('Safari', '在地址栏输入 dsh://guide 查看使用指南', 'safari'); }, 300); } },
+      { t: '使用指南', a: function () { open('textedit', { title: '使用指南', content: 'Ctrl / ⌘ + 空格  聚焦搜索\n点击 Dock 打开应用\n在终端输入 help 查看命令\n系统设置中可更换壁纸与深浅色', fileMode: true }); } },
+      { sep: true },
+      { t: '关于 dsh OS', a: function () { open('about'); } }
+    ]
+  };
+  function openDropdown(key, btn) {
+    if (key === 'window') {
+      var base = MENUS.window.slice(0, 5);
+      var list = [];
+      windows.forEach(function (w) { if (!w.closing) list.push({ t: w.titleEl.textContent, a: function (win) { return function () { if (win.minimized) restoreWin(win); focusWin(win); }; }(w) }); });
+      currentMenuItems = list.length ? base.concat([{ sep: true }], list) : base.concat([{ t: '没有打开的窗口', disabled: true }]);
+    } else currentMenuItems = MENUS[key];
+    currentMenu = key;
+    var dd = q('#dropdown');
+    D.setHTML(dd, currentMenuItems.map(function (it, i) {
+      if (it.sep) return '<div class="dd-sep"></div>';
+      return '<div class="dd-row' + (it.disabled ? ' disabled' : '') + '" data-i="' + i + '">' +
+        '<span>' + D.esc(it.t) + '</span>' + (it.short ? '<span class="short">' + it.short + '</span>' : '') + '</div>';
+    }).join(''));
+    var r = btn.getBoundingClientRect();
+    dd.style.left = clamp(r.left, 4, window.innerWidth - 236) + 'px';
+    dd.style.top = '29px';
+    dd.classList.remove('hidden');
+    qa('.mb-item').forEach(function (b) { b.classList.toggle('active', b === btn); });
+  }
+  function hideDropdown() {
+    q('#dropdown').classList.add('hidden');
+    qa('.mb-item').forEach(function (b) { b.classList.remove('active'); });
+    currentMenu = null;
+  }
+  function bindMenuBar() {
+    D.setHTML(q('#mb-brand'), D.brandMark());
+    D.setHTML(q('#mb-battery'), D.icon('battery'));
+    D.setHTML(q('#mb-wifi'), D.icon('wifi'));
+    D.setHTML(q('#mb-bluetooth'), D.icon('bluetooth'));
+    D.setHTML(q('#mb-search'), D.icon('search'));
+    D.setHTML(q('#mb-control'), D.icon('control'));
+    qa('.mb-item[data-menu], #mb-brand').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var key = b.id === 'mb-brand' ? 'brand' : b.dataset.menu;
+        if (currentMenu === key && !q('#dropdown').classList.contains('hidden')) hideDropdown();
+        else openDropdown(key, b);
+      });
+      b.addEventListener('pointerenter', function () {
+        if (currentMenu && currentMenu !== (b.id === 'mb-brand' ? 'brand' : b.dataset.menu)) {
+          openDropdown(b.id === 'mb-brand' ? 'brand' : b.dataset.menu, b);
+        }
+      });
+    });
+    q('#dropdown').addEventListener('click', function (e) {
+      var row = e.target.closest('.dd-row'); if (!row || row.classList.contains('disabled')) return;
+      var it = currentMenuItems[+row.dataset.i];
+      hideDropdown();
+      if (it && it.a) setTimeout(it.a, 10);
+    });
+    q('#mb-search').addEventListener('click', function (e) { e.stopPropagation(); showSpotlight(); });
+    q('#mb-wifi').addEventListener('click', function (e) { e.stopPropagation(); toggleControl(); });
+    q('#mb-battery').addEventListener('click', function (e) { e.stopPropagation(); toggleControl(); });
+    q('#mb-bluetooth').addEventListener('click', function (e) { e.stopPropagation(); toggleControl(); });
+    q('#mb-control').addEventListener('click', function (e) { e.stopPropagation(); toggleControl(); });
+    q('#mb-clock').addEventListener('click', function (e) { e.stopPropagation(); toggleNotif(); });
+    q('#notif-clear').addEventListener('click', function () { notifications = []; renderNotifs(); });
+  }
+
+  /* ---------------- Context menu ---------------- */
+  var ctxItems = null;
+  function showContextMenu(x, y, items) {
+    ctxItems = items;
+    var cm = q('#contextmenu');
+    D.setHTML(cm, items.map(function (it, i) {
+      if (it.sep) return '<div class="dd-sep"></div>';
+      return '<div class="dd-row' + (it.disabled ? ' disabled' : '') + '" data-i="' + i + '"><span>' + D.esc(it.t) + '</span>' +
+        (it.short ? '<span class="short">' + it.short + '</span>' : '') + '</div>';
+    }).join(''));
+    cm.style.left = clamp(x, 4, window.innerWidth - 214) + 'px';
+    cm.style.top = clamp(y, 30, window.innerHeight - items.length * 28 - 20) + 'px';
+    cm.classList.remove('hidden');
+  }
+  function hideContextMenu() { q('#contextmenu').classList.add('hidden'); }
+  q('#contextmenu').addEventListener('click', function (e) {
+    var row = e.target.closest('.dd-row'); if (!row || row.classList.contains('disabled')) return;
+    var it = ctxItems[+row.dataset.i]; hideContextMenu();
+    if (it && it.a) setTimeout(it.a, 10);
+  });
+
+  /* ---------------- Desktop icons ---------------- */
+  var DESK_ITEMS = [
+    { n: 'Macintosh HD', ic: 'drive', a: function () { open('finder'); } },
+    { n: '项目', ic: 'folder', a: function () { open('finder'); } },
+    { n: '关于 dsh OS.txt', ic: 'file', a: function () { open('textedit', { title: '关于 dsh OS.txt', content: 'dsh OS 1.0.8\n\n一个运行在浏览器里的 macOS 风格桌面系统。\n纯 HTML / CSS / JavaScript，零依赖，可离线运行。', fileMode: true }); } },
+    { n: '壁纸.png', ic: 'image', a: function () { open('photos'); } },
+    { n: '使用指南.md', ic: 'file', a: function () { open('textedit', { title: '使用指南.md', content: '# dsh OS 使用指南\n\n⌘/Ctrl + 空格  聚焦搜索\n拖动标题栏移动窗口\n系统设置里可以换壁纸和主题\n终端输入 help 试试看', fileMode: true }); } }
+  ];
+  function renderDesktopIcons() {
+    var box = q('#desktop-icons'), pos = D.store('deskpos') || [];
+    D.setHTML(box, DESK_ITEMS.map(function (it, i) {
+      var p = pos[i] || { x: 0, y: i * 90 };
+      return '<div class="desk-icon" data-i="' + i + '" style="position:absolute;left:' + p.x + 'px;top:' + p.y + 'px">' +
+        '<div class="di-img">' + D.fileIcon(it.ic) + '</div><div class="di-label">' + D.esc(it.n) + '</div></div>';
+    }).join(''));
+  }
+  function bindDesktop() {
+    var box = q('#desktop-icons'), drag = null;
+    box.addEventListener('pointerdown', function (e) {
+      var it = e.target.closest('.desk-icon'); if (!it) return;
+      qa('.desk-icon', box).forEach(function (x) { x.classList.remove('selected'); });
+      it.classList.add('selected');
+      var sx = e.clientX, sy = e.clientY;
+      var ol = parseFloat(it.style.left) || 0, ot = parseFloat(it.style.top) || 0;
+      var moved = false;
+      function mv(ev) {
+        var nx = ol + ev.clientX - sx, ny = ot + ev.clientY - sy;
+        if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true;
+        it.style.left = clamp(nx, -80, box.clientWidth - 20) + 'px';
+        it.style.top = clamp(ny, 0, box.clientHeight - 80) + 'px';
+        if (moved) it.style.zIndex = 9;
+      }
+      function up() {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+        if (moved) {
+          var pos = qa('.desk-icon', box).map(function (x) { return { x: parseFloat(x.style.left) || 0, y: parseFloat(x.style.top) || 0 }; });
+          D.store('deskpos', pos);
+        }
+      }
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+    });
+    box.addEventListener('dblclick', function (e) {
+      var it = e.target.closest('.desk-icon'); if (it) DESK_ITEMS[+it.dataset.i].a();
+    });
+    box.addEventListener('contextmenu', function (e) {
+      var it = e.target.closest('.desk-icon');
+      e.preventDefault();
+      if (it) {
+        var i = +it.dataset.i;
+        showContextMenu(e.clientX, e.clientY, [
+          { t: '打开', a: DESK_ITEMS[i].a },
+          { t: '显示简介', a: function () { toast(DESK_ITEMS[i].n, '桌面项目 · dsh OS', 'info'); } },
+          { sep: true },
+          { t: '移到废纸篓', a: function () { toast('废纸篓', '演示桌面不支持删除项目', 'trash'); } }
+        ]);
+      } else desktopContext(e);
+    });
+
+    /* desktop background: right-click + rubber-band selection */
+    desktop.addEventListener('contextmenu', function (e) {
+      if (e.target.closest('.window') || e.target.closest('.desk-icon')) return;
+      e.preventDefault(); desktopContext(e);
+    });
+    function desktopContext(e) {
+      showContextMenu(e.clientX, e.clientY, [
+        { t: '新建文件夹', a: function () { toast('访达', '已在桌面新建文件夹（演示）', 'folder'); } },
+        { t: '更改墙纸', a: function () { setWallpaper((state.wallpaper + 1) % 4); } },
+        { t: '整理图标', a: function () { D.store('deskpos', null); renderDesktopIcons(); toast('桌面', '图标已整理', 'grid'); } },
+        { sep: true },
+        { t: '显示简介', a: function () { open('about'); } }
+      ]);
+    }
+    var sel = q('#selection'), sx = 0, sy = 0, selecting = false;
+    desktop.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('.window') || e.target.closest('.desk-icon') || e.target.closest('#widgets')) return;
+      qa('.desk-icon', box).forEach(function (x) { x.classList.remove('selected'); });
+      selecting = true; sx = e.clientX; sy = e.clientY;
+      sel.style.display = 'block';
+      sel.style.left = sx + 'px'; sel.style.top = sy + 'px';
+      sel.style.width = '0px'; sel.style.height = '0px';
+      hideDropdown(); hideContextMenu();
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!selecting) return;
+      var x = Math.min(sx, e.clientX), y = Math.min(sy, e.clientY);
+      var w = Math.abs(e.clientX - sx), h = Math.abs(e.clientY - sy);
+      sel.style.left = x + 'px'; sel.style.top = y + 'px';
+      sel.style.width = w + 'px'; sel.style.height = h + 'px';
+      qa('.desk-icon', box).forEach(function (it) {
+        var r = it.getBoundingClientRect();
+        it.classList.toggle('selected', r.left < x + w && r.right > x && r.top < y + h && r.bottom > y);
+      });
+    });
+    document.addEventListener('pointerup', function () {
+      if (!selecting) return;
+      selecting = false; sel.style.display = 'none';
+    });
+  }
+
+  /* ---------------- Widgets ---------------- */
+  function renderWidgets() {
+    D.setHTML(q('#widgets'), '<div class="widget"><div class="wg-label">时钟</div><div class="wg-clock" data-wg-clock>--:--</div><div class="wg-date" data-wg-date></div></div>' +
+      '<div class="widget"><div class="wg-label">天气 · 本地</div><div class="wg-weather"><span style="color:#ffd60a">' + D.icon('sun') + '</span>' +
+      '<div><div class="wg-temp">24°</div><div style="font-size:11px;opacity:.85">晴 · 舒适</div></div></div></div>' +
+      '<div class="widget"><div class="wg-label">日历</div><div class="wg-cal"><div class="wg-cal-day" id="wg-day"></div>' +
+      '<div class="wg-cal-meta" id="wg-meta"></div></div></div>');
+    var d = new Date();
+    q('#wg-day').textContent = d.getDate();
+    D.setHTML(q('#wg-meta'), (d.getMonth() + 1) + ' 月 · ' + WD[d.getDay()] + '<br>今天没有日程');
+  }
+
+  /* ---------------- Spotlight ---------------- */
+  var spotIdx = 0, spotResults = [];
+  function showSpotlight() {
+    hideDropdown(); hideContextMenu();
+    q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
+    q('#spotlight').classList.remove('hidden');
+    D.setHTML(q('#spot-icon'), D.icon('search'));
+    var inp = q('#spot-input'); inp.value = '';
+    renderSpot('');
+    setTimeout(function () { inp.focus(); }, 30);
+  }
+  function hideSpotlight() { q('#spotlight').classList.add('hidden'); }
+  function renderSpot(v) {
+    v = (v || '').trim().toLowerCase();
+    var list = D.apps.filter(function (a) { return !a.special || a.id === 'launchpad'; });
+    if (v) list = list.filter(function (a) {
+      return (a.name + ' ' + a.en + ' ' + a.id + ' ' + a.cat).toLowerCase().indexOf(v) >= 0;
+    });
+    spotResults = list; spotIdx = 0;
+    D.setHTML(q('#spot-results'), list.length ? list.map(function (a, i) {
+      return '<div class="spot-res' + (i === 0 ? ' active' : '') + '" data-i="' + i + '">' +
+        '<div class="sr-icon">' + D.appIcon(a.icon) + '</div><div class="sr-name">' + D.esc(a.name) + '</div>' +
+        '<div class="sr-sub">' + D.esc(a.en) + ' · ' + D.esc(a.cat) + '</div></div>';
+    }).join('') : '<div class="spot-empty">没有找到「' + D.esc(v) + '」相关的应用</div>');
+  }
+  function moveSpot(delta) {
+    if (!spotResults.length) return;
+    spotIdx = (spotIdx + delta + spotResults.length) % spotResults.length;
+    qa('#spot-results .spot-res').forEach(function (r, i) { r.classList.toggle('active', i === spotIdx); });
+    var el = q('#spot-results .spot-res.active'); if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  function launchSpot() {
+    var a = spotResults[spotIdx]; if (!a) return;
+    hideSpotlight();
+    if (a.id === 'launchpad') showLaunchpad(); else open(a.id);
+  }
+  function bindSpotlight() {
+    var inp = q('#spot-input');
+    inp.addEventListener('input', function () { renderSpot(inp.value); });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveSpot(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSpot(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); launchSpot(); }
+      else if (e.key === 'Escape') hideSpotlight();
+    });
+    q('#spot-results').addEventListener('click', function (e) {
+      var r = e.target.closest('.spot-res'); if (!r) return;
+      spotIdx = +r.dataset.i; launchSpot();
+    });
+    q('#spotlight').addEventListener('pointerdown', function (e) {
+      if (e.target.id === 'spotlight') hideSpotlight();
+    });
+  }
+
+  /* ---------------- Launchpad ---------------- */
+  function showLaunchpad() {
+    hideDropdown(); hideSpotlight();
+    q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
+    q('#launchpad').classList.remove('hidden');
+    D.setHTML(q('#lp-search-icon'), D.icon('search'));
+    var inp = q('#lp-input'); inp.value = ''; renderLP('');
+    setTimeout(function () { inp.focus(); }, 40);
+  }
+  function hideLaunchpad() { q('#launchpad').classList.add('hidden'); }
+  function renderLP(v) {
+    v = (v || '').trim().toLowerCase();
+    var list = D.apps.filter(function (a) { return a.id !== 'launchpad' && a.id !== 'trash'; });
+    if (v) list = list.filter(function (a) { return (a.name + ' ' + a.en + ' ' + a.id + ' ' + a.cat).toLowerCase().indexOf(v) >= 0; });
+    D.setHTML(q('#lp-grid'), list.map(function (a) {
+      return '<div class="lp-app" data-app="' + a.id + '"><div class="lp-img">' + D.appIcon(a.icon) + '</div>' +
+        '<div class="lp-name">' + D.esc(a.name) + '</div></div>';
+    }).join('') || '<div style="grid-column:1/-1;color:rgba(255,255,255,.7);text-align:center;padding:40px">没有找到应用</div>');
+  }
+  function bindLaunchpad() {
+    q('#lp-input').addEventListener('input', function () { renderLP(q('#lp-input').value); });
+    q('#lp-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') hideLaunchpad();
+      if (e.key === 'Enter') { var f = q('.lp-app'); if (f) { hideLaunchpad(); open(f.dataset.app); } }
+    });
+    q('#lp-grid').addEventListener('click', function (e) {
+      var a = e.target.closest('.lp-app'); if (!a) return;
+      hideLaunchpad(); setTimeout(function () { open(a.dataset.app); }, 160);
+    });
+    q('#launchpad').addEventListener('pointerdown', function (e) {
+      if (e.target.id === 'launchpad' || e.target.className === 'lp-grid' || e.target.className === 'lp-dots') hideLaunchpad();
+    });
+  }
+
+  /* ---------------- Control center / Notification center ---------------- */
+  function toggleControl() {
+    var c = q('#control'), show = c.classList.contains('hidden');
+    q('#notification').classList.add('hidden');
+    if (show) { renderControl(); c.classList.remove('hidden'); } else c.classList.add('hidden');
+    hideDropdown();
+  }
+  function toggleNotif() {
+    var n = q('#notification'), show = n.classList.contains('hidden');
+    q('#control').classList.add('hidden');
+    if (show) { renderNotifs(); n.classList.remove('hidden'); } else n.classList.add('hidden');
+    hideDropdown();
+  }
+  function renderControl() {
+    var dark = state.theme === 'dark';
+    D.setHTML(q('#cc-grid'), '<div class="cc-tile"><div class="cc-toggle" data-cc="wifi"><div class="cc-ic">' + D.icon('wifi') + '</div><div>Wi‑Fi<div class="cc-sub">dsh-Network</div></div></div></div>' +
+      '<div class="cc-tile"><div class="cc-toggle" data-cc="bt"><div class="cc-ic">' + D.icon('bluetooth') + '</div><div>蓝牙<div class="cc-sub">开启</div></div></div></div>' +
+      '<div class="cc-tile"><div class="cc-toggle' + (dark ? '' : ' off') + '" data-cc="dark"><div class="cc-ic">' + D.icon(dark ? 'moon' : 'sun') + '</div><div>深色模式<div class="cc-sub">' + (dark ? '已开启' : '已关闭') + '</div></div></div></div>' +
+      '<div class="cc-tile"><div class="cc-toggle" data-cc="focus"><div class="cc-ic">' + D.icon('moon') + '</div><div>专注模式<div class="cc-sub">勿扰</div></div></div></div>' +
+      '<div class="cc-tile wide"><div class="cc-label"><span>' + D.icon('brightness') + ' 显示器亮度</span><span>' + state.brightness + '%</span></div>' +
+      '<div class="cc-slider"><div class="bar" style="--val:' + state.brightness + '%">' + D.icon('sun') + '</div><input type="range" min="20" max="100" value="' + state.brightness + '" data-cc-range="brightness"></div></div>' +
+      '<div class="cc-tile wide"><div class="cc-label"><span>' + D.icon('volume') + ' 声音</span><span>65%</span></div>' +
+      '<div class="cc-slider"><div class="bar" style="--val:65%">' + D.icon('volume') + '</div><input type="range" min="0" max="100" value="65" data-cc-range="volume"></div></div>' +
+      '<div class="cc-tile wide" style="display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:12px;font-weight:600">dsh OS</div><div class="cc-sub">一切运行正常 · 版本 1.0.8</div></div>' +
+      '<button class="btn" data-cc="settings">' + D.icon('gear') + ' 系统设置</button></div>');
+  }
+  function bindControl() {
+    q('#control').addEventListener('click', function (e) {
+      var t = e.target.closest('[data-cc]');
+      if (t && t.dataset.cc === 'dark') { setTheme(state.theme === 'dark' ? 'light' : 'dark'); return; }
+      if (t && t.dataset.cc === 'settings') { q('#control').classList.add('hidden'); open('settings'); return; }
+      if (t && t.dataset.cc === 'wifi') { toast('Wi‑Fi', '已连接到 dsh-Network', 'wifi'); return; }
+      if (t && t.dataset.cc === 'bt') { toast('蓝牙', '蓝牙设备列表为空', 'bluetooth'); return; }
+      if (t && t.dataset.cc === 'focus') { toast('专注模式', '演示版本暂不启用勿扰', 'moon'); return; }
+    });
+    q('#control').addEventListener('input', function (e) {
+      var r = e.target.closest('[data-cc-range]'); if (!r) return;
+      var v = +r.value;
+      r.parentNode.querySelector('.bar').style.setProperty('--val', v + '%');
+      var label = r.closest('.cc-tile').querySelector('.cc-label span:last-child');
+      if (label) label.textContent = v + '%';
+      if (r.dataset.ccRange === 'brightness') { state.brightness = v; save(); applyBrightness(); }
+    });
+  }
+
+  /* ---------------- Account login gate ---------------- */
+  var LOGIN_USER = 'CIT-DSHOS';
+  var LOGIN_PASS = '674213';
+  var loginStep = 'user';
+
+  // 苹果激活风格：多国语言用 SVG 描边逐个「写」出来，一个写完换下一个并循环
+  function startLangAnimation() {
+    var txt = q('#welcome-lang-text');
+    if (!txt) return;
+    var words = ['你好', 'Hello', 'Bonjour', 'Hola', 'こんにちは', '안녕하세요', 'Ciao', 'Olá', 'Привет'];
+    var i = 0, timer = null;
+    function writeOne() {
+      var word = words[i % words.length];
+      txt.textContent = word;
+      var len;
+      try { len = txt.getComputedTextLength() * 1.4; } catch (e) { len = word.length * 26 + 40; }
+      if (!len || !isFinite(len)) len = word.length * 26 + 40;
+      txt.style.strokeDasharray = len + ' ' + (len + 4);
+      txt.style.strokeDashoffset = String(len);
+      txt.style.fillOpacity = '0';
+      // 强制重排后再开始动画，确保 dashoffset 起点生效
+      void txt.getBoundingClientRect();
+      txt.style.transition = 'stroke-dashoffset 1.15s cubic-bezier(.4,.05,.3,1), fill-opacity .5s ease .75s';
+      txt.style.strokeDashoffset = '0';
+      txt.style.fillOpacity = '1';
+      i++;
+      timer = setTimeout(writeOne, 2300);
+    }
+    writeOne();
+    return function stop() { if (timer) clearTimeout(timer); };
+  }
+
+  // 首次登录欢迎页（苹果激活风格）：仅第一次进入时展示，点「开始登录」后进入账号登录
+  function initWelcome() {
+    var welcome = q('#welcome-gate');
+    var login = q('#login-gate');
+    if (!welcome) return;
+    var params = new URLSearchParams(location.search);
+    var skipLogin = params.get('nologin') === '1';
+    // ?welcome=1 强制重看欢迎页（无视已登录标记），方便随时回看首次体验
+    var forceWelcome = params.get('welcome') === '1';
+    var welcomed = false;
+    try { welcomed = !!D.store('welcomed'); } catch (e) { welcomed = false; }
+
+    D.setHTML(q('#welcome-logo'), D.logo('#1d1d1f'));
+    if (skipLogin) {
+      welcome.classList.add('hidden');
+      return;
+    }
+    if (welcomed && !forceWelcome) {
+      // 非首次：直接进入登录页
+      welcome.classList.add('hidden');
+      if (login) login.classList.remove('hidden');
+      return;
+    }
+    // 首次：显示欢迎页，先隐藏登录页，启动多国语言描边动画
+    welcome.classList.remove('hidden', 'fade');
+    if (login) login.classList.add('hidden');
+    var stopAnim = startLangAnimation();
+    q('#welcome-start').addEventListener('click', function () {
+      if (stopAnim) stopAnim();
+      try { D.store('welcomed', true); } catch (e) { }
+      // 清掉 URL 里的强制参数，避免下次普通刷新又弹欢迎页
+      try {
+        var u = new URL(location.href);
+        if (u.searchParams.get('welcome') === '1') {
+          u.searchParams.delete('welcome');
+          history.replaceState(null, '', u.href);
+        }
+      } catch (e) { }
+      // 关键：先把登录页显示出来（它在欢迎页下层），再淡出欢迎页。
+      // 顺序反过来会在淡出的 600ms 里露出桌面（因为登录页此时还是 hidden）→ 闪现主界面。
+      if (login) {
+        login.classList.remove('hidden');
+        login.classList.remove('fade');
+        setTimeout(function () { q('#login-user').focus(); }, 60);
+      }
+      welcome.classList.add('fade');
+      setTimeout(function () {
+        welcome.classList.add('hidden');
+        welcome.classList.remove('fade');
+      }, 600);
+    });
+  }
+
+  function loginFail(inputEl) {
+    var err = q('#login-error');
+    err.classList.remove('hidden');
+    if (inputEl) {
+      inputEl.classList.remove('shake');
+      void inputEl.offsetWidth;
+      inputEl.classList.add('shake');
+      inputEl.value = '';
+      setTimeout(function () { inputEl.focus(); }, 60);
+    }
+  }
+
+  function initLogin() {
+    var gate = q('#login-gate');
+    if (!gate) return;
+    var formUser = q('#login-step-user'), formPass = q('#login-step-pass');
+    var inUser = q('#login-user'), inPass = q('#login-pass');
+    var errEl = q('#login-error');
+
+    // 登录框默认已显示（在开机动画之下），这里立即注入 logo 并聚焦，杜绝空窗。
+    D.setHTML(q('#login-logo'), D.logo('#f5f5f7'));
+    var params = new URLSearchParams(location.search);
+    if (params.get('nologin') === '1') {
+      // 测试用途：跳过登录验证
+      gate.classList.add('hidden');
+      loginStep = 'done';
+    } else {
+      setTimeout(function () { inUser.focus(); }, 60);
+    }
+
+    formUser.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if ((inUser.value || '').trim().toUpperCase() === LOGIN_USER) {
+        errEl.classList.add('hidden');
+        loginStep = 'pass';
+        formUser.classList.add('hidden');
+        formPass.classList.remove('hidden');
+        setTimeout(function () { inPass.focus(); }, 60);
+      } else {
+        loginFail(inUser);
+      }
+    });
+
+    formPass.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if ((inPass.value || '').trim() === LOGIN_PASS) {
+        errEl.classList.add('hidden');
+        gate.classList.add('fade');
+        setTimeout(function () {
+          gate.classList.add('hidden');
+          gate.classList.remove('fade');
+          loginStep = 'done';
+          notify('登录成功', '欢迎回来，CIT');
+        }, 500);
+      } else {
+        loginFail(inPass);
+      }
+    });
+
+    q('#login-back').addEventListener('click', function () {
+      errEl.classList.add('hidden');
+      loginStep = 'user';
+      formPass.classList.add('hidden');
+      formUser.classList.remove('hidden');
+      inUser.value = '';
+      setTimeout(function () { inUser.focus(); }, 60);
+    });
+
+    // 输入时隐藏错误提示
+    inUser.addEventListener('input', function () { errEl.classList.add('hidden'); inUser.classList.remove('shake'); });
+    inPass.addEventListener('input', function () { errEl.classList.add('hidden'); inPass.classList.remove('shake'); });
+  }
+
+  /* ---------------- Boot / Lock / Power ---------------- */
+  function boot() {
+    var el = q('#boot');
+    D.setHTML(q('#boot-logo'), D.logo('#f5f5f7'));
+    var params = new URLSearchParams(location.search);
+    if (!state.boot || params.get('noboot') === '1') {
+      el.classList.add('hidden');
+      return;
+    }
+    setTimeout(function () { q('#boot-bar').style.width = '100%'; }, 60);
+    var done = false;
+    function finish() {
+      if (done) return; done = true;
+      el.classList.add('fade');
+      setTimeout(function () { el.remove(); }, 750);
+    }
+    el.addEventListener('click', finish);
+    setTimeout(finish, 2650);
+  }
+  function lockScreen() {
+    hideDropdown(); hideSpotlight(); hideLaunchpad();
+    q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
+    D.setHTML(q('#lock-user'), '<div class="lock-avatar">dsh</div><div class="lock-name">dsh</div>');
+    q('#lockscreen').classList.remove('hidden');
+    tickClock();
+  }
+  function unlock() { q('#lockscreen').classList.add('hidden'); }
+  function reboot() {
+    hideDropdown();
+    var el = q('#boot');
+    if (!el) { location.reload(); return; }
+    el.classList.remove('hidden', 'fade');
+    q('#boot-bar').style.width = '0';
+    setTimeout(function () { q('#boot-bar').style.width = '100%'; }, 60);
+    setTimeout(function () { location.reload(); }, 2400);
+  }
+  function shutdown() {
+    hideDropdown();
+    var el = document.createElement('div');
+    el.id = 'shutdown';
+    el.style.cssText = 'position:fixed;inset:0;z-index:13000;background:#000;color:#888;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:14px';
+    D.setHTML(el, '<div style="width:54px;height:54px;opacity:.5">' + D.icon('power') + '</div><div>现在可以关闭这个标签页了</div><div style="font-size:11px;opacity:.6">点击任意位置重新开机</div>');
+    document.body.appendChild(el);
+    el.addEventListener('click', function () { el.remove(); });
+  }
+
+  /* ---------------- Global events ---------------- */
+  function bindGlobal() {
+    document.addEventListener('pointerdown', function (e) {
+      if (!e.target.closest('#dropdown')) hideDropdown();
+      if (!e.target.closest('#contextmenu')) hideContextMenu();
+      if (!e.target.closest('#control') && !e.target.closest('#mb-control') && !e.target.closest('#mb-wifi') &&
+        !e.target.closest('#mb-battery') && !e.target.closest('#mb-bluetooth')) q('#control').classList.add('hidden');
+      if (!e.target.closest('#notification') && !e.target.closest('#mb-clock')) q('#notification').classList.add('hidden');
+    });
+    document.addEventListener('keydown', function (e) {
+      var meta = e.ctrlKey || e.metaKey;
+      if (meta && e.code === 'Space') { e.preventDefault(); showSpotlight(); return; }
+      if (meta && (e.key === 'w' || e.key === 'W') && activeWin) { e.preventDefault(); closeWin(activeWin); return; }
+      if (meta && (e.key === 'm' || e.key === 'M') && activeWin) { e.preventDefault(); minimizeWin(activeWin); return; }
+      if (e.key === 'Escape') {
+        hideSpotlight(); hideLaunchpad(); hideDropdown(); hideContextMenu();
+        q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
+        unlock();
+      }
+    });
+    window.addEventListener('resize', function () {
+      windows.forEach(function (w) {
+        if (w.maximized) {
+          var r = maxRect();
+          w.el.style.left = r.l + 'px'; w.el.style.top = r.t + 'px';
+          w.el.style.width = r.w + 'px'; w.el.style.height = r.h + 'px';
+        }
+      });
+    });
+    q('#lockscreen').addEventListener('click', unlock);
+  }
+
+  /* ---------------- Init ---------------- */
+  function init() {
+    applySettings();
+    renderWidgets();
+    renderDesktopIcons();
+    renderDock();
+    renderNotifs();
+    bindMenuBar();
+    bindDock();
+    bindDesktop();
+    bindSpotlight();
+    bindLaunchpad();
+    bindControl();
+    bindGlobal();
+    initLogin();
+    initWelcome();
+    boot();
+    tickClock();
+    setInterval(tickClock, 1000);
+
+    /* URL params: ?open=finder,settings,terminal&noboot=1 */
+    try {
+      var params = new URLSearchParams(location.search);
+      if (params.get('open')) {
+        params.get('open').split(',').forEach(function (id, i) {
+          setTimeout(function () { if (D.appById[id.trim()]) open(id.trim()); }, 420 + i * 200);
+        });
+      }
+      if (params.get('theme') === 'dark') setTheme('dark');
+      if (params.get('wp')) setWallpaper(+params.get('wp'));
+    } catch (err) { }
+
+    setTimeout(function () {
+      notify('欢迎使用 dsh OS', '桌面已准备就绪 · Ctrl / ⌘ + 空格 打开聚焦搜索');
+    }, 3200);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})(window.DSH);

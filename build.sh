@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# 在 Ubuntu 24.04 (GitHub Actions runner) 上构建最小可启动 dsh OS Live ISO
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+WORK="$ROOT/build"
+ROOTFS="$WORK/rootfs"
+ISO="$WORK/iso"
+OUT="$ROOT/out"
+SUDO="sudo"
+
+echo "==> [1/8] 安装构建工具"
+$SUDO apt-get update -qq
+$SUDO apt-get install -y -qq debootstrap squashfs-tools xorriso mtools \
+  dosfstools isolinux grub-pc-bin grub-efi-amd64-bin
+
+rm -rf "$WORK" "$OUT"
+mkdir -p "$ROOTFS" "$ISO/live" "$ISO/isolinux" "$ISO/boot/grub" "$OUT"
+
+echo "==> [2/8] debootstrap 最小 Debian 12 rootfs"
+PKGS="systemd-sysv,linux-image-amd64,live-boot,network-manager,bluez,python3,\
+xserver-xorg-core,xserver-xorg-video-all,xinit,openbox,chromium,\
+sudo,locales,ca-certificates,dbus,polkitd,procps,iproute2,wget,\
+wireless-tools,wpasupplicant,isolinux,grub-pc-bin,grub-efi-amd64-bin"
+$SUDO debootstrap --arch=amd64 --variant=minbase \
+  --components=main,contrib,non-free-firmware \
+  --include="$PKGS" \
+  bookworm "$ROOTFS" http://deb.debian.org/debian
+
+echo "==> [3/8] 配置系统、用户与开机自启"
+$SUDO tee "$ROOTFS/etc/apt/sources.list" >/dev/null <<'EOF'
+deb http://deb.debian.org/debian bookworm main contrib non-free-firmware
+deb http://security.debian.org/debian-security bookworm-security main contrib non-free-firmware
+EOF
+
+$SUDO mount --bind /dev "$ROOTFS/dev"
+$SUDO mount --bind /proc "$ROOTFS/proc"
+$SUDO mount --bind /sys "$ROOTFS/sys"
+cleanup() {
+  $SUDO umount "$ROOTFS/dev" "$ROOTFS/proc" "$ROOTFS/sys" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+$SUDO chroot "$ROOTFS" /bin/bash -c '
+set -e
+echo "dsh-os" > /etc/hostname
+echo "127.0.0.1 localhost dsh-os" > /etc/hosts
+if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
+  echo "root:$DSH_ROOT_PASSWORD" | chpasswd
+fi
+useradd -m -s /bin/bash -G sudo,video,netdev,bluetooth dsh
+if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
+  echo "dsh:$DSH_ROOT_PASSWORD" | chpasswd
+fi
+echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
+locale-gen en_US.UTF-8
+systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
+update-initramfs -u -k all
+'
+
+echo "==> [4/8] 安装 dsh OS 前端、桥接与覆盖层"
+$SUDO cp -a "$ROOT/overlay/." "$ROOTFS/"
+$SUDO mkdir -p "$ROOTFS/usr/share/dsh-os"
+$SUDO cp -a "$ROOT/www/." "$ROOTFS/usr/share/dsh-os/"
+$SUDO cp "$ROOT/bridge/linux-bridge.js" "$ROOTFS/usr/share/dsh-os/js/"
+$SUDO cp "$ROOT/bridge/dsh_bridge.py" "$ROOTFS/usr/local/bin/dsh-bridge"
+$SUDO chmod +x "$ROOTFS/usr/local/bin/dsh-bridge" "$ROOTFS/usr/local/bin/dsh-xsession"
+$SUDO chown -R 1000:1000 "$ROOTFS/home/dsh"
+$SUDO python3 "$ROOT/inject_bridge.py" "$ROOTFS/usr/share/dsh-os"
+
+echo "==> [5/8] 提取内核与 initrd"
+KVER="$(ls "$ROOTFS/lib/modules" | head -n 1)"
+echo "kernel: $KVER"
+$SUDO cp "$ROOTFS/boot/vmlinuz-$KVER" "$ISO/live/vmlinuz"
+$SUDO cp "$ROOTFS/boot/initrd.img-$KVER" "$ISO/live/initrd.img"
+
+cleanup
+trap - EXIT
+
+echo "==> [6/8] 生成 squashfs 根文件系统"
+$SUDO mksquashfs "$ROOTFS" "$ISO/live/filesystem.squashfs" -comp xz -e boot -noappend
+
+echo "==> [7/8] 准备 BIOS + UEFI 启动链"
+$SUDO cp "$ROOTFS/usr/lib/ISOLINUX/isolinux.bin" "$ISO/isolinux/"
+$SUDO cp "$ROOTFS/usr/lib/ISOLINUX/isohdpfx.bin" "$WORK/isohdpfx.bin"
+$SUDO cp "$ROOTFS/usr/lib/syslinux/modules/bios/"*.c32 "$ISO/isolinux/"
+
+$SUDO tee "$ISO/isolinux/isolinux.cfg" >/dev/null <<'EOF'
+DEFAULT dshos
+TIMEOUT 30
+PROMPT 0
+LABEL dshos
+  MENU LABEL dsh OS (Live)
+  KERNEL /live/vmlinuz
+  APPEND initrd=/live/initrd.img boot=live quiet
+EOF
+
+$SUDO tee "$WORK/grub.cfg" >/dev/null <<'EOF'
+set default=0
+set timeout=5
+menuentry "dsh OS (Live)" {
+  linux /live/vmlinuz boot=live quiet
+  initrd /live/initrd.img
+}
+EOF
+$SUDO cp "$WORK/grub.cfg" "$ISO/boot/grub/grub.cfg"
+
+$SUDO grub-mkimage -O x86_64-efi -p '/boot/grub' \
+  -o "$WORK/BOOTX64.EFI" \
+  part_gpt part_msdos fat iso9660 normal linux search search_fs_file
+
+$SUDO dd if=/dev/zero of="$ISO/boot/grub/efi.img" bs=1M count=16 status=none
+$SUDO mkfs.vfat -F 16 "$ISO/boot/grub/efi.img"
+$SUDO mmd -i "$ISO/boot/grub/efi.img" ::/EFI ::/EFI/BOOT ::/boot ::/boot/grub
+$SUDO mcopy -i "$ISO/boot/grub/efi.img" "$WORK/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+$SUDO mcopy -i "$ISO/boot/grub/efi.img" "$WORK/grub.cfg" ::/boot/grub/grub.cfg
+
+echo "==> [8/8] 生成可启动 ISO"
+xorriso -as mkisofs \
+  -o "$OUT/dsh-os-live.iso" \
+  -V DSHOS -J -joliet-long -R \
+  -isohybrid-mbr "$WORK/isohdpfx.bin" \
+  -b isolinux/isolinux.bin -c isolinux/boot.cat \
+  -no-emul-boot -boot-load-size 4 -boot-info-table \
+  -eltorito-alt-boot \
+  -e boot/grub/efi.img \
+  -no-emul-boot -isohybrid-gpt-basdat \
+  "$ISO"
+
+echo "==> 完成"
+ls -lh "$OUT/dsh-os-live.iso"
+sha256sum "$OUT/dsh-os-live.iso" | tee "$OUT/dsh-os-live.iso.sha256"

@@ -1,0 +1,7 @@
+build/
+out/
+__pycache__/
+*.pyc
+*.iso
+*.sha256
+node_modules/

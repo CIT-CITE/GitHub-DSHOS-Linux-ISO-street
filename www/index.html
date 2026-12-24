@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>dsh OS</title>
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="light" data-wallpaper="0">
+
+  <!-- ============ 开机画面 ============ -->
+  <div id="boot">
+    <div class="boot-inner">
+      <div class="boot-logo" id="boot-logo"></div>
+      <div class="boot-title">dsh OS</div>
+      <div class="boot-progress"><span id="boot-bar"></span></div>
+      <div class="boot-hint">正在启动你的桌面… 点击任意处跳过</div>
+    </div>
+  </div>
+
+  <!-- ============ 首次启动欢迎页（苹果激活风格） ============ -->
+  <div id="welcome-gate" class="hidden">
+    <div class="welcome-inner">
+      <div class="welcome-logo" id="welcome-logo"></div>
+      <div class="welcome-langs">
+        <svg id="welcome-lang-svg" viewBox="0 0 420 64" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><text id="welcome-lang-text" x="210" y="46" text-anchor="middle">你好</text></svg>
+      </div>
+      <h1 class="welcome-title">欢迎使用 dsh OS</h1>
+      <p class="welcome-desc">一个住在浏览器里的桌面世界。<br>让我们开始设置你的设备。</p>
+      <button class="welcome-start" id="welcome-start" type="button">开始登录</button>
+    </div>
+    <div class="welcome-foot">DSH OS · 受保护的系统</div>
+  </div>
+
+  <!-- ============ 账号登录验证 ============ -->
+  <div id="login-gate">
+    <div class="login-card">
+      <div class="login-logo" id="login-logo"></div>
+      <div class="login-title">dsh OS</div>
+      <div class="login-subtitle" id="login-subtitle">请输入账号名以继续</div>
+
+      <!-- 步骤 1：账号 -->
+      <form class="login-step" id="login-step-user" autocomplete="off">
+        <label class="login-label" for="login-user">账号名</label>
+        <input class="login-input" id="login-user" type="text" placeholder="输入账号名" autocomplete="off" spellcheck="false">
+        <button class="login-btn" type="submit">下一步</button>
+      </form>
+
+      <!-- 步骤 2：密码 -->
+      <form class="login-step hidden" id="login-step-pass" autocomplete="off">
+        <label class="login-label" for="login-pass">密码</label>
+        <input class="login-input" id="login-pass" type="password" placeholder="输入密码" autocomplete="off" spellcheck="false">
+        <button class="login-btn" type="submit">进入系统</button>
+        <button class="login-back" type="button" id="login-back">返回上一步</button>
+      </form>
+
+      <div class="login-error hidden" id="login-error">账号名或密码错误，请重新输入</div>
+      <div class="login-foot">DSH OS | 受保护的系统</div>
+    </div>
+  </div>
+
+  <!-- ============ 锁屏 ============ -->
+  <div id="lockscreen" class="hidden">
+    <div class="lock-time" id="lock-time"></div>
+    <div class="lock-date" id="lock-date"></div>
+    <div class="lock-user" id="lock-user"></div>
+    <div class="lock-unlock">点击任意位置以解锁</div>
+  </div>
+
+  <!-- ============ 桌面 ============ -->
+  <main id="desktop">
+    <div id="wallpaper" class="wp-0"></div>
+    <div id="widgets"></div>
+    <div id="desktop-icons"></div>
+    <div id="windows"></div>
+    <div id="selection"></div>
+  </main>
+
+  <!-- ============ 菜单栏 ============ -->
+  <header id="menubar">
+    <div class="mb-left">
+      <button class="mb-item mb-brand" id="mb-brand" aria-label="dsh OS 菜单"></button>
+      <button class="mb-item mb-appname" id="mb-appname" data-menu="app">dsh OS</button>
+      <button class="mb-item" data-menu="file">文件</button>
+      <button class="mb-item" data-menu="edit">编辑</button>
+      <button class="mb-item" data-menu="view">显示</button>
+      <button class="mb-item" data-menu="window">窗口</button>
+      <button class="mb-item" data-menu="help">帮助</button>
+    </div>
+    <div class="mb-right">
+      <button class="mb-item status" id="mb-battery" aria-label="电池"></button>
+      <button class="mb-item status" id="mb-wifi" aria-label="Wi-Fi"></button>
+      <button class="mb-item status" id="mb-bluetooth" aria-label="蓝牙"></button>
+      <button class="mb-item status" id="mb-search" aria-label="聚焦搜索"></button>
+      <button class="mb-item status" id="mb-control" aria-label="控制中心"></button>
+      <button class="mb-item mb-clock" id="mb-clock" aria-label="通知中心"></button>
+    </div>
+  </header>
+
+  <!-- ============ 下拉菜单 ============ -->
+  <div id="dropdown" class="hidden"></div>
+
+  <!-- ============ Dock ============ -->
+  <div id="dock-wrap">
+    <div id="dock"></div>
+  </div>
+
+  <!-- ============ 聚焦搜索 Spotlight ============ -->
+  <div id="spotlight" class="overlay hidden">
+    <div class="spot-box">
+      <div class="spot-input-row">
+        <span class="spot-icon" id="spot-icon"></span>
+        <input id="spot-input" type="text" placeholder="聚焦搜索" autocomplete="off" spellcheck="false">
+        <span class="spot-esc">esc</span>
+      </div>
+      <div class="spot-results" id="spot-results"></div>
+      <div class="spot-foot">↑ ↓ 选择 · ↵ 打开 · esc 关闭</div>
+    </div>
+  </div>
+
+  <!-- ============ Launchpad ============ -->
+  <div id="launchpad" class="overlay hidden">
+    <div class="lp-search"><span id="lp-search-icon"></span><input id="lp-input" type="text" placeholder="搜索应用" autocomplete="off" spellcheck="false"></div>
+    <div class="lp-grid" id="lp-grid"></div>
+    <div class="lp-dots" id="lp-dots"></div>
+  </div>
+
+  <!-- ============ 通知中心 ============ -->
+  <aside id="notification" class="panel hidden">
+    <div class="panel-head"><b>通知中心</b><button class="panel-close" id="notif-clear">清空</button></div>
+    <div id="notif-list"></div>
+  </aside>
+
+  <!-- ============ 控制中心 ============ -->
+  <aside id="control" class="panel hidden">
+    <div class="cc-grid" id="cc-grid"></div>
+  </aside>
+
+  <!-- ============ 右键菜单 ============ -->
+  <div id="contextmenu" class="hidden"></div>
+
+  <!-- ============ 提示消息 ============ -->
+  <div id="toasts"></div>
+
+  <script src="js/icons.js"></script>
+  <script src="js/apps.js"></script>
+  <script src="js/os.js"></script>
+</body>
+</html>

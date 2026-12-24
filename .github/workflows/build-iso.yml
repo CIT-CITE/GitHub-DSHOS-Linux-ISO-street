@@ -1,0 +1,36 @@
+name: Build dsh OS Live ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: dsh-os-iso
+  cancel-in-progress: true
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Build minimal bootable ISO
+        run: sudo bash build.sh
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-os-live-iso
+          path: |
+            out/dsh-os-live.iso
+            out/dsh-os-live.iso.sha256
+          retention-days: 30
+          if-no-files-found: error
