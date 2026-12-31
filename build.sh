@@ -63,7 +63,7 @@ apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xinit xauth openbox chromium \
   fonts-liberation xdg-utils sudo dbus polkitd procps iproute2 wget \
-  wireless-tools wpasupplicant isolinux grub-pc-bin grub-efi-amd64-bin
+  wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "root:$DSH_ROOT_PASSWORD" | chpasswd
@@ -94,7 +94,9 @@ $SUDO mksquashfs "$ROOTFS" "$ISO/live/filesystem.squashfs" -comp xz -e boot -noa
 echo "==> [7/8] 准备 BIOS + UEFI 启动链"
 $SUDO cp "$ROOTFS/usr/lib/ISOLINUX/isolinux.bin" "$ISO/isolinux/"
 $SUDO cp "$ROOTFS/usr/lib/ISOLINUX/isohdpfx.bin" "$WORK/isohdpfx.bin"
-$SUDO cp "$ROOTFS/usr/lib/syslinux/modules/bios/"*.c32 "$ISO/isolinux/"
+if [ -d "$ROOTFS/usr/lib/syslinux/modules/bios" ]; then
+  $SUDO cp "$ROOTFS/usr/lib/syslinux/modules/bios/"*.c32 "$ISO/isolinux/"
+fi
 
 $SUDO tee "$ISO/isolinux/isolinux.cfg" >/dev/null <<'EOF'
 DEFAULT dshos
