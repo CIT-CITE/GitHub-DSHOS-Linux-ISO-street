@@ -397,15 +397,12 @@ def hardware_check():
             "hint": "虚拟机请在设置 → 声音里启用音频控制器（如 Intel HDA）；真机请检查内核音频驱动与 PulseAudio。",
         })
 
-    # 4) 蓝牙
+    # 4) 蓝牙（只看 sysfs，避免没装蓝牙服务时 bluetoothctl 卡住 5 秒）
     bt_ok = False
     try:
         bt_ok = bool(os.listdir("/sys/class/bluetooth"))
     except Exception:
         pass
-    if not bt_ok:
-        r = cmd(["bluetoothctl", "list"], timeout=5)
-        bt_ok = bool(r["ok"] and r["out"].strip())
     if bt_ok:
         items.append({"id": "bt", "name": "蓝牙", "status": "ok", "detail": "已检测到蓝牙适配器", "hint": ""})
     else:
