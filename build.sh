@@ -62,7 +62,7 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xinit xauth openbox chromium \
-  fonts-liberation xdg-utils sudo dbus polkitd procps iproute2 wget \
+  fonts-liberation fonts-wqy-zenhei xdg-utils sudo dbus polkitd procps iproute2 wget \
   wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
@@ -73,7 +73,8 @@ if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "dsh:$DSH_ROOT_PASSWORD" | chpasswd
 fi
 echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
-locale-gen en_US.UTF-8
+echo "zh_CN.UTF-8 UTF-8" >> /etc/locale.gen
+locale-gen en_US.UTF-8 zh_CN.UTF-8
 systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
 update-initramfs -u -k all
 '
