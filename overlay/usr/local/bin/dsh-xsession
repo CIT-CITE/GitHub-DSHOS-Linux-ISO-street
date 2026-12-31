@@ -1,7 +1,7 @@
 #!/bin/sh
-# dsh OS 全屏 kiosk 会话
+# dsh OS 全屏 kiosk 会话：崩溃自愈 + 恢复界面联动
 i=0
-while [ "$i" -lt 30 ]; do
+while [ "$i" -lt 60 ]; do
   if wget -q -O /dev/null http://127.0.0.1:8765/ 2>/dev/null; then break; fi
   sleep 0.5
   i=$((i + 1))
@@ -11,10 +11,40 @@ xset s off
 xset s noblank
 xset -dpms
 unclutter -idle 1 -root 2>/dev/null &
-sed -i 's/"exited_cleanly":false/"exited_cleanly":true/' "$HOME/.config/dsh-chromium/Local State" 2>/dev/null || true
-sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$HOME/.config/dsh-chromium/Default/Preferences" 2>/dev/null || true
+
+CRASH_FLAG="/tmp/dsh-recovery.flag"
+SESSION_LOG="$HOME/dsh-session.log"
+
+fix_chromium_state() {
+  UD="$HOME/.config/dsh-chromium"
+  if [ -f "$UD/Local State" ]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/' "$UD/Local State" 2>/dev/null || true
+  fi
+  if [ -f "$UD/Default/Preferences" ]; then
+    sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$UD/Default/Preferences" 2>/dev/null || true
+  fi
+  rm -f "$UD/SingletonLock" "$UD/SingletonCookie" "$UD/SingletonSocket" 2>/dev/null || true
+}
+
 openbox &
+BOOT_RECOVERY=0
+if grep -q 'dsh.recovery=1' /proc/cmdline 2>/dev/null; then
+  BOOT_RECOVERY=1
+fi
+
 while :; do
+  fix_chromium_state
+  URL="http://127.0.0.1:8765/"
+  if [ -f "$CRASH_FLAG" ]; then
+    # 上一次 Chromium 非正常退出 → 重启后直接弹出恢复界面
+    URL="http://127.0.0.1:8765/?recovery=1&reason=crash"
+    rm -f "$CRASH_FLAG"
+  elif [ "$BOOT_RECOVERY" = "1" ]; then
+    # 从启动菜单「dsh OS 恢复模式」进入
+    URL="http://127.0.0.1:8765/?recovery=1&reason=boot"
+  fi
+  BOOT_RECOVERY=0
+  echo "[$(date '+%F %T')] starting chromium: $URL" >> "$SESSION_LOG"
   chromium \
     --kiosk \
     --no-sandbox \
@@ -25,6 +55,12 @@ while :; do
     --disable-session-crashed-bubble \
     --disable-features=Translate \
     --user-data-dir="$HOME/.config/dsh-chromium" \
-    --app=http://127.0.0.1:8765/
+    --app="$URL"
+  rc=$?
+  echo "[$(date '+%F %T')] chromium exited rc=$rc" >> "$SESSION_LOG"
+  # 退出码非 0（崩溃 / 被信号终止）→ 下次启动自动进入恢复界面
+  if [ "$rc" -ne 0 ]; then
+    touch "$CRASH_FLAG"
+  fi
   sleep 2
 done
