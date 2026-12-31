@@ -63,7 +63,8 @@ apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xserver-xorg-input-all xinit xauth openbox chromium \
   fonts-liberation fonts-wqy-zenhei pulseaudio pulseaudio-utils alsa-utils \
-  xdg-utils sudo dbus polkitd procps iproute2 wget \
+  firmware-linux-nonfree firmware-iwlwifi firmware-realtek amd64-microcode intel-microcode \
+  x11-xserver-utils unclutter xdg-utils sudo dbus polkitd procps iproute2 wget \
   wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
@@ -107,14 +108,14 @@ PROMPT 0
 LABEL dshos
   MENU LABEL dsh OS (Live)
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd.img boot=live quiet
+  APPEND initrd=/live/initrd.img boot=live persistence quiet
 EOF
 
 $SUDO tee "$WORK/grub.cfg" >/dev/null <<'EOF'
 set default=0
 set timeout=5
 menuentry "dsh OS (Live)" {
-  linux /live/vmlinuz boot=live quiet
+  linux /live/vmlinuz boot=live persistence quiet
   initrd /live/initrd.img
 }
 EOF
