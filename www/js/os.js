@@ -12,31 +12,196 @@ window.DSH = window.DSH || {};
 
   /* ---------------- Persistent state ---------------- */
   var DEFAULTS = {
-    theme: 'light', wallpaper: 0, customWallpaper: null, accent: '#0a84ff', dockSize: 54,
+    theme: 'light', wallpaper: 0, customWallpaper: null, customWallpaperId: null,
+    accent: '#0a84ff', dockSize: 54,
     magnify: true, dots: true, seconds: false, boot: true, widgets: true, brightness: 80
   };
   var state = Object.assign({}, DEFAULTS, D.store('state') || {});
   var windows = new Map();
   var winSeq = 0, zTop = 20, activeWin = null, currentMenu = null, currentMenuItems = null;
   var dock = q('#dock'), wp = q('#wallpaper'), desktop = q('#desktop');
+  var safeMode = false;
 
   var os = {
     state: state, windows: windows,
     open: open, close: closeWin, minimize: minimizeWin, maximize: maximizeWin,
     setTheme: setTheme, setWallpaper: setWallpaper, setCustomWallpaper: setCustomWallpaper,
+    setWallpaperImage: setWallpaperImage, removeWallpaperImage: removeWallpaperImage,
     save: save, applySettings: applySettings,
     reset: resetSettings, toast: toast, notify: notify, spotlight: showSpotlight,
-    launchpad: showLaunchpad, lock: lockScreen, reboot: reboot, contextMenu: showContextMenu
+    launchpad: showLaunchpad, lock: lockScreen, logout: logout, reboot: reboot,
+    recovery: openRecovery, contextMenu: showContextMenu
   };
   D.os = os;
 
   function save() { D.store('state', state); }
 
+  /* ---------------- 自定义壁纸图库（IndexedDB，离线保存本机图片） ---------------- */
+  var WP_DB = 'dsh-wallpapers', WP_STORE = 'images';
+  var wallList = [], wallActive = null;
+  function idbOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB 不可用')); return; }
+      var rq;
+      try { rq = indexedDB.open(WP_DB, 1); } catch (e) { reject(e); return; }
+      rq.onupgradeneeded = function () {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains(WP_STORE)) db.createObjectStore(WP_STORE, { keyPath: 'id' });
+      };
+      rq.onsuccess = function () {
+        var db = rq.result;
+        try { db.onversionchange = function () { db.close(); }; } catch (e) { }
+        resolve(db);
+      };
+      rq.onerror = function () { reject(rq.error || new Error('无法打开壁纸库')); };
+    });
+  }
+  function idbAll() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(WP_STORE, 'readonly'), rq = tx.objectStore(WP_STORE).getAll();
+        rq.onsuccess = function () {
+          var list = (rq.result || []).slice().sort(function (a, b) { return (b.created || 0) - (a.created || 0); });
+          resolve(list);
+        };
+        rq.onerror = function () { reject(rq.error); };
+      });
+    });
+  }
+  function idbPut(rec) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(WP_STORE, 'readwrite'), rq = tx.objectStore(WP_STORE).put(rec);
+        rq.onsuccess = function () { resolve(rec); };
+        rq.onerror = function () { reject(rq.error); };
+      });
+    });
+  }
+  function idbDelete(id) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(WP_STORE, 'readwrite'), rq = tx.objectStore(WP_STORE).delete(id);
+        rq.onsuccess = function () { resolve(true); };
+        rq.onerror = function () { reject(rq.error); };
+      });
+    });
+  }
+  function syncActiveWallpaper() {
+    wallActive = null;
+    if (state.customWallpaperId) {
+      for (var i = 0; i < wallList.length; i++) {
+        if (wallList[i].id === state.customWallpaperId) { wallActive = wallList[i]; break; }
+      }
+      // 图片已被删除或丢失：回退到默认壁纸
+      if (!wallActive) { state.customWallpaperId = null; save(); }
+    }
+  }
+  function loadWallpapers() {
+    return idbAll().then(function (list) {
+      wallList = list || [];
+      syncActiveWallpaper();
+      return wallList;
+    }).catch(function (err) {
+      console.warn('[dsh OS] 壁纸库读取失败：', err);
+      wallList = [];
+      return wallList;
+    });
+  }
+  function compressWallpaper(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) { reject(new Error('没有选择图片')); return; }
+      if (file.type && !/^image\//i.test(file.type)) { reject(new Error('请选择图片文件（JPG / PNG / WebP）')); return; }
+      if (file.size > 25 * 1024 * 1024) { reject(new Error('图片超过 25MB，请换一张小一点的图片')); return; }
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('读取图片失败')); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('无法解析这张图片')); };
+        img.onload = function () {
+          try {
+            var maxW = 2560, maxH = 1600;
+            var w = img.naturalWidth || img.width || maxW, h = img.naturalHeight || img.height || maxH;
+            var scale = Math.min(1, maxW / Math.max(1, w), maxH / Math.max(1, h));
+            var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+            var c = document.createElement('canvas');
+            c.width = cw; c.height = ch;
+            var ctx = c.getContext('2d');
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(img, 0, 0, cw, ch);
+            resolve({ data: c.toDataURL('image/jpeg', 0.86), width: cw, height: ch });
+          } catch (e) { reject(new Error('处理图片失败')); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function addWallpaperFile(file) {
+    return compressWallpaper(file).then(function (res) {
+      var rec = {
+        id: 'w' + Date.now() + Math.random().toString(36).slice(2, 7),
+        name: String(file.name || '我的图片').replace(/\.[^.]+$/, '').slice(0, 40) || '我的图片',
+        data: res.data,
+        width: res.width, height: res.height,
+        created: Date.now()
+      };
+      return idbPut(rec).then(function () {
+        wallList.unshift(rec);
+        setWallpaperImage(rec.id, true);
+        return rec;
+      });
+    });
+  }
+  function setWallpaperImage(id, silent) {
+    var rec = null;
+    for (var i = 0; i < wallList.length; i++) if (wallList[i].id === id) { rec = wallList[i]; break; }
+    if (!rec) { toast('墙纸', '没有找到这张图片', 'image'); return false; }
+    state.customWallpaperId = rec.id;
+    state.customWallpaper = null;
+    wallActive = rec;
+    save(); applySettings();
+    if (!silent) toast('墙纸', '已把「' + rec.name + '」设为桌面背景', 'wallpaper');
+    return true;
+  }
+  function removeWallpaperImage(id) {
+    return idbDelete(id).then(function () {
+      wallList = wallList.filter(function (r) { return r.id !== id; });
+      if (state.customWallpaperId === id) {
+        state.customWallpaperId = null; wallActive = null;
+        save(); applySettings();
+      }
+      toast('墙纸', '已从我的图片中移除', 'trash');
+      return true;
+    }).catch(function (e) {
+      toast('墙纸', '删除失败：' + (e && e.message ? e.message : e), 'info');
+      return false;
+    });
+  }
+  D.wallpapers = {
+    list: function () { return wallList.slice(); },
+    active: function () { return wallActive; },
+    ready: function () { return !!wallList; },
+    refresh: loadWallpapers,
+    addFile: addWallpaperFile,
+    remove: removeWallpaperImage,
+    setActive: setWallpaperImage,
+    compress: compressWallpaper
+  };
+  // 首次启动立即预热壁纸库，设置面板/访达打开时可同步读取已有列表
+  loadWallpapers().then(function () { applySettings(); });
+
   function applySettings() {
     document.body.dataset.theme = state.theme;
     document.body.dataset.wallpaper = String(state.wallpaper);
     document.documentElement.style.setProperty('--accent', state.accent);
-    if (state.customWallpaper) {
+    var custom = (state.customWallpaperId && wallActive && wallActive.data) ? wallActive.data : '';
+    if (safeMode) {
+      wp.className = 'wp-' + state.wallpaper;
+      wp.style.backgroundImage = '';
+    } else if (custom) {
+      wp.className = 'wp-custom';
+      wp.style.backgroundImage = 'url("' + custom + '")';
+    } else if (state.customWallpaper) {
       wp.className = 'wp-custom';
       wp.style.backgroundImage = state.customWallpaper;
     } else {
@@ -45,8 +210,9 @@ window.DSH = window.DSH || {};
     }
     applyBrightness();
     dock.style.setProperty('--dock-size', state.dockSize + 'px');
-    q('#widgets').style.display = state.widgets ? '' : 'none';
+    q('#widgets').style.display = (state.widgets && !safeMode) ? '' : 'none';
     document.body.classList.toggle('no-dots', !state.dots);
+    document.body.classList.toggle('safe-mode', safeMode);
     tickClock();
     if (q('#control') && !q('#control').classList.contains('hidden')) renderControl();
   }
@@ -63,16 +229,21 @@ window.DSH = window.DSH || {};
   function setWallpaper(i) {
     state.wallpaper = clamp(+i, 0, 3);
     state.customWallpaper = null;
+    state.customWallpaperId = null;
+    wallActive = null;
     save(); applySettings();
     toast('墙纸', '桌面背景已更换', 'wallpaper');
   }
   function setCustomWallpaper(gradient) {
     state.customWallpaper = String(gradient || '');
+    state.customWallpaperId = null;
+    wallActive = null;
     save(); applySettings();
     toast('墙纸', '已将内置照片设为桌面背景', 'wallpaper');
   }
   function resetSettings() {
     Object.keys(DEFAULTS).forEach(function (k) { state[k] = DEFAULTS[k]; });
+    wallActive = null;
     save(); applySettings(); renderDock(); renderDesktopIcons();
   }
 
@@ -396,6 +567,7 @@ window.DSH = window.DSH || {};
       { t: '关于 dsh OS', a: function () { open('about'); } },
       { sep: true },
       { t: '系统设置…', a: function () { open('settings'); } },
+      { t: '系统恢复…', a: openRecovery },
       { t: 'App Store…', a: function () { toast('App Store', '演示版本暂不提供应用下载', 'appstore'); } },
       { sep: true },
       { t: '最近使用的项目', disabled: true },
@@ -404,7 +576,7 @@ window.DSH = window.DSH || {};
       { t: '重新启动…', a: reboot },
       { t: '关机…', a: shutdown },
       { sep: true },
-      { t: '退出登录 dsh…', a: lockScreen }
+      { t: '退出登录 dsh…', a: logout }
     ],
     app: [
       { t: '关于 dsh OS', a: function () { open('about'); } },
@@ -818,13 +990,16 @@ window.DSH = window.DSH || {};
     if (!welcome) return;
     var params = new URLSearchParams(location.search);
     var skipLogin = params.get('nologin') === '1';
+    var logged = false;
+    try { logged = !!D.store('loggedIn'); } catch (e) { logged = false; }
     // ?welcome=1 强制重看欢迎页（无视已登录标记），方便随时回看首次体验
     var forceWelcome = params.get('welcome') === '1';
     var welcomed = false;
     try { welcomed = !!D.store('welcomed'); } catch (e) { welcomed = false; }
 
     D.setHTML(q('#welcome-logo'), D.logo('#1d1d1f'));
-    if (skipLogin) {
+    if (skipLogin || (logged && !forceWelcome)) {
+      // 已登录（或测试跳过）：崩溃自愈重启后按 dsh.loggedIn 直接恢复桌面
       welcome.classList.add('hidden');
       return;
     }
@@ -886,8 +1061,10 @@ window.DSH = window.DSH || {};
     // 登录框默认已显示（在开机动画之下），这里立即注入 logo 并聚焦，杜绝空窗。
     D.setHTML(q('#login-logo'), D.logo('#f5f5f7'));
     var params = new URLSearchParams(location.search);
-    if (params.get('nologin') === '1') {
-      // 测试用途：跳过登录验证
+    var already = false;
+    try { already = !!D.store('loggedIn'); } catch (e) { already = false; }
+    if (params.get('nologin') === '1' || already) {
+      // 测试用途或已登录（含 Chromium 崩溃自愈重启）：直接进入桌面
       gate.classList.add('hidden');
       loginStep = 'done';
     } else {
@@ -911,6 +1088,7 @@ window.DSH = window.DSH || {};
       e.preventDefault();
       if ((inPass.value || '').trim() === LOGIN_PASS) {
         errEl.classList.add('hidden');
+        try { D.store('loggedIn', true); D.store('welcomed', true); } catch (e2) { }
         gate.classList.add('fade');
         setTimeout(function () {
           gate.classList.add('hidden');
@@ -937,12 +1115,35 @@ window.DSH = window.DSH || {};
     inPass.addEventListener('input', function () { errEl.classList.add('hidden'); inPass.classList.remove('shake'); });
   }
 
-  /* ---------------- Boot / Lock / Power ---------------- */
+  /* ---------------- Boot / Lock / Power / Recovery ---------------- */
+  function openRecovery() {
+    if (D.recovery && D.recovery.show) D.recovery.show({ reason: 'manual' });
+  }
+  function logout() {
+    hideDropdown(); hideSpotlight(); hideLaunchpad();
+    q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
+    q('#lockscreen').classList.add('hidden');
+    try { D.store('loggedIn', false); } catch (e) { }
+    loginStep = 'user';
+    var gate = q('#login-gate');
+    if (!gate) { location.reload(); return; }
+    var fu = q('#login-step-user'), fp = q('#login-step-pass');
+    var iu = q('#login-user'), ip = q('#login-pass'), err = q('#login-error');
+    if (fu) fu.classList.remove('hidden');
+    if (fp) fp.classList.add('hidden');
+    if (iu) iu.value = '';
+    if (ip) ip.value = '';
+    if (err) err.classList.add('hidden');
+    gate.classList.remove('hidden', 'fade');
+    setTimeout(function () { if (iu) iu.focus(); }, 80);
+    toast('dsh OS', '已退出登录，请重新输入账号密码', 'user');
+  }
   function boot() {
     var el = q('#boot');
+    if (!el) return;
     D.setHTML(q('#boot-logo'), D.logo('#f5f5f7'));
     var params = new URLSearchParams(location.search);
-    if (!state.boot || params.get('noboot') === '1') {
+    if (safeMode || !state.boot || params.get('noboot') === '1' || params.get('recovery') === '1') {
       el.classList.add('hidden');
       return;
     }
@@ -1017,6 +1218,11 @@ window.DSH = window.DSH || {};
 
   /* ---------------- Init ---------------- */
   function init() {
+    var bootInfo = { safe: false, resetNotice: false };
+    if (D.recovery && D.recovery.arm) {
+      try { bootInfo = D.recovery.arm() || bootInfo; } catch (e) { console.warn('[dsh OS] recovery arm failed:', e); }
+    }
+    safeMode = !!bootInfo.safe;
     applySettings();
     renderWidgets();
     renderDesktopIcons();
@@ -1044,8 +1250,17 @@ window.DSH = window.DSH || {};
         });
       }
       if (params.get('theme') === 'dark') setTheme('dark');
-      if (params.get('wp')) setWallpaper(+params.get('wp'));
+      if (params.get('wp') && !safeMode) setWallpaper(+params.get('wp'));
     } catch (err) { }
+
+    if (safeMode) {
+      setTimeout(function () { toast('安全模式', '已停用启动动画、桌面小组件与自定义壁纸，本次会话结束后自动恢复', 'power'); }, 600);
+    } else if (bootInfo.resetNotice) {
+      setTimeout(function () { toast('系统恢复', '已恢复默认设置，壁纸图库仍然保留', 'gear'); }, 600);
+    }
+    if (D.recovery && D.recovery.markReady) {
+      try { D.recovery.markReady(); } catch (e) { }
+    }
 
     setTimeout(function () {
       notify('欢迎使用 dsh OS', '桌面已准备就绪 · Ctrl / ⌘ + 空格 打开聚焦搜索');
