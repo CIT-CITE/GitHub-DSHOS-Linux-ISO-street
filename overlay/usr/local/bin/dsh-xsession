@@ -6,6 +6,7 @@ while [ "$i" -lt 30 ]; do
   sleep 0.5
   i=$((i + 1))
 done
+pulseaudio --start --exit-idle-time=-1 --disallow-exit=yes 2>/dev/null &
 openbox &
 exec chromium \
   --kiosk \
