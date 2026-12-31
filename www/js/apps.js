@@ -117,12 +117,19 @@ window.DSH = window.DSH || {};
   }
   function finderWallpaper() {
     var s = D.os.state;
+    var user = (D.wallpapers ? D.wallpapers.list() : []);
     return '<div class="fg-note">' + D.icon('wallpaper') + ' 点击任意照片，直接设为桌面壁纸</div>' +
       '<div class="fg-wrap">' + GRADS.map(function (g, i) {
         var on = s.customWallpaper === g;
         return '<div class="fg-photo' + (on ? ' on' : '') + '" data-wpi="' + i + '" title="' + PHOTO_NAMES[i] + '">' +
           '<i style="background:' + g + '"></i><span>' + PHOTO_NAMES[i] + '</span><b class="fg-check">' + D.icon('check') + '</b></div>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' +
+      '<div class="fg-note" style="margin-top:20px">' + D.icon('image') + ' 我的图片 · 在「系统设置 → 墙纸」添加本机图片</div>' +
+      (user.length ? '<div class="fg-wrap">' + user.map(function (r) {
+        var on2 = s.customWallpaperId === r.id;
+        return '<div class="fg-photo' + (on2 ? ' on' : '') + '" data-userwp="' + esc(r.id) + '" title="' + esc(r.name) + '">' +
+          '<i style="background-size:cover;background-position:center;background-image:url(' + esc(r.data) + ')"></i><span>' + esc(r.name) + '</span><b class="fg-check">' + D.icon('check') + '</b></div>';
+      }).join('') + '</div>' : '<div class="fg-empty">还没有添加自己的图片</div>');
   }
 
   function finderGrid(key, filter) {
@@ -196,6 +203,13 @@ window.DSH = window.DSH || {};
           D.os.toast('墙纸', '已把「' + PHOTO_NAMES[wi] + '」设为桌面背景', 'image');
           return;
         }
+        var uwp = e.target.closest('.fg-photo[data-userwp]');
+        if (uwp) {
+          if (D.os.setWallpaperImage(uwp.dataset.userwp)) {
+            qa('.fg-photo', body).forEach(function (x) { x.classList.toggle('on', x === uwp); });
+          }
+          return;
+        }
         var btn = e.target.closest('[data-act]');
         if (btn) {
           if (btn.dataset.act === 'back' && hi > 0) { hi--; key = hist[hi]; go(key); }
@@ -248,7 +262,7 @@ window.DSH = window.DSH || {};
         { t: '终端', s: '输入 help', i: 'terminal', p: 'terminal' }
       ];
       return '<div class="sp-hello"><h1>你好，欢迎来到 dsh OS</h1><p>一个住在浏览器里的桌面世界</p></div>' +
-        '<div class="sp-search" data-spfocus role="button" tabindex="0">' + D.icon('search') + '<span>搜索或输入网址，回车或点工具栏箭头打开</span></div>' +
+        '<div class="sp-search" data-spfocus role="button" tabindex="0">' + D.icon('search') + '<span>搜索网页或输入网址，支持中文关键词，回车打开</span></div>' +
         '<div class="sp-quick"><b>真实上网 · 点一下试试</b><div class="sp-quick-row">' +
         [{ n: '百度', u: 'https://www.baidu.com' }, { n: '哔哩哔哩', u: 'https://www.bilibili.com' }, { n: '知乎', u: 'https://www.zhihu.com' }, { n: '淘宝', u: 'https://www.taobao.com' }, { n: '凤凰网', u: 'https://www.ifeng.com' }].map(function (s) {
           return '<span class="sp-quick-item" data-web="' + s.u + '">' + s.n + '</span>';
@@ -263,8 +277,9 @@ window.DSH = window.DSH || {};
       return docPage('使用指南',
         '<h2>开始使用</h2><p>点击底部 <b>Dock</b> 上的图标即可打开应用；窗口可以拖动标题栏移动，拖动右下角调整大小。红、黄、绿三个按钮分别是关闭、最小化、最大化。</p>' +
         '<h2>快捷键</h2><p><span class="kbd">Ctrl / ⌘ + 空格</span> 打开聚焦搜索　<span class="kbd">Ctrl / ⌘ + W</span> 关闭窗口　<span class="kbd">Ctrl / ⌘ + M</span> 最小化　<span class="kbd">Esc</span> 关闭面板</p>' +
-        '<h2>个性化</h2><p>在「系统设置」中可以切换浅色 / 深色外观、更换壁纸、调整 Dock 大小。所有设置都会保存在本机浏览器中。</p>' +
-        '<h2>上网</h2><p>打开「Safari 浏览器」，首页点一下<b>真实上网</b>里的网站即可在窗口内打开真实网页；也可以在顶部地址栏输入网址（如 <code>www.baidu.com</code>），按回车或点工具栏的 <code>›</code> 按钮打开；输入任意关键词则直接用百度搜索。若个别网站拒绝内嵌显示，点工具栏的 🌐 按钮在新标签页打开。</p>' +
+        '<h2>个性化</h2><p>在「系统设置 → 墙纸」中可以切换默认壁纸、内置照片，或点「添加图片」从本机上传自己的 JPG / PNG / WebP 图片（自动压缩并离线保存在本机）。深色模式、Dock 大小也在系统设置中调整。</p>' +
+        '<h2>上网</h2><p>打开「Safari 浏览器」，首页点一下<b>真实上网</b>里的网站即可在窗口内打开真实网页；也可以在顶部地址栏输入网址（如 <code>www.baidu.com</code>），按回车或点工具栏的 <code>›</code> 按钮打开；输入中文关键词会打开原生搜索结果页（由 Bing 提供），点击结果可在窗口内继续浏览。若个别网站拒绝内嵌显示，点工具栏的 🌐 按钮在新标签页打开。</p>' +
+        '<h2>系统恢复</h2><p>桌面意外崩溃时会自动弹出恢复界面，可正常启动、进入安全模式、恢复默认设置或复制诊断信息。也可以在菜单栏 dsh OS 菜单里打开「系统恢复…」。</p>' +
         '<h2>终端</h2><p>打开「终端」输入 <code>help</code> 查看所有命令，试试 <code>neofetch</code>、<code>theme dark</code>、<code>open music</code>。</p>');
     },
     about: function () {
@@ -342,8 +357,9 @@ window.DSH = window.DSH || {};
         try { return NEW_TAB_RE.test(new URL(u).hostname.toLowerCase()); }
         catch (err) { return false; }
       }
-      // 统一历史栈：{kind:'page',p} 内部页 / {kind:'web',url,embed} 外部网页
+      // 统一历史栈：{kind:'page',p} 内部页 / {kind:'web',url,embed} 外部网页 / {kind:'search',q} 搜索结果页
       var hist = [{ kind: 'page', p: 'start' }], hi = 0;
+      var searchCache = {};
       function cur() { return hist[hi]; }
       function updateNav() {
         var back = q('[data-nav="back"]', body), fwd = q('[data-nav="fwd"]', body);
@@ -383,13 +399,104 @@ window.DSH = window.DSH || {};
       // 渲染历史中的某一项（不改动历史）
       function render(entry) {
         if (entry.kind === 'page') renderPage(entry.p);
+        else if (entry.kind === 'search') renderSearchView(entry.q);
         else if (entry.embed) showWeb(entry.url, false);
         else showFallback(entry.url, false);
+      }
+      /* ---------- 搜索：地址栏输入中文关键词 → 原生搜索结果页 ---------- */
+      function searchViaBackend(q) {
+        function fromFetch() {
+          if (!/^https?:$/.test(location.protocol)) return Promise.resolve({ ok: false, error: 'no-search-backend' });
+          return fetch('/search?q=' + encodeURIComponent(q))
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .catch(function (e) { return { ok: false, error: String((e && e.message) || e) }; });
+        }
+        if (window.dshNative && window.dshNative.call) {
+          try {
+            return window.dshNative.call('webSearch', q).then(function (r) {
+              if (r && r.ok && r.results) return r;
+              return fromFetch();
+            }).catch(function () { return fromFetch(); });
+          } catch (e) { return fromFetch(); }
+        }
+        return fromFetch();
+      }
+      function renderSearchView(query) {
+        clearWeb();
+        page = 'search';
+        var eq = encodeURIComponent(query);
+        setUrlDisplay('dsh://search?q=' + query);
+        var area = q('.safari-page', body);
+        area.scrollTop = 0;
+        D.setHTML(area, '<div class="srp"><div class="srp-head">' +
+          '<div class="srp-icon">' + D.icon('search') + '</div>' +
+          '<div class="srp-query">' + esc(query) + '</div>' +
+          '<div class="srp-sub" data-srp-sub>正在搜索网页…</div></div>' +
+          '<div class="srp-list" data-srp-list><div class="srp-loading">正在获取搜索结果，请稍候…</div></div></div>');
+        var listEl = q('[data-srp-list]', area), subEl = q('[data-srp-sub]', area);
+        function paint(res) {
+          if (!(cur() && cur().kind === 'search' && cur().q === query)) return;
+          if (!res || !res.ok) {
+            var errMsg = (res && res.error) || '搜索服务暂时不可用';
+            subEl.textContent = '搜索失败';
+            D.setHTML(listEl,
+              '<div class="srp-empty"><b>无法获取搜索结果</b><p>' + esc(errMsg) + '</p>' +
+              '<div class="srp-empty-actions">' +
+              '<button type="button" class="sf-btn primary" data-srp-ext="https://www.bing.com/search?q=' + eq + '">用 Bing 搜索</button>' +
+              '<button type="button" class="sf-btn" data-srp-ext="https://www.baidu.com/s?wd=' + eq + '">用百度搜索</button>' +
+              '<button type="button" class="sf-btn" data-srp-retry>重试</button></div></div>');
+            return;
+          }
+          var list = res.results || [];
+          subEl.textContent = '约 ' + list.length + ' 条结果 · 由 ' + (res.engine || 'Bing') + ' 提供';
+          if (!list.length) {
+            D.setHTML(listEl, '<div class="srp-empty"><b>没有找到相关结果</b><p>换一个关键词试试，或点击下方按钮在浏览器中搜索。</p>' +
+              '<div class="srp-empty-actions"><button type="button" class="sf-btn primary" data-srp-ext="https://www.bing.com/search?q=' + eq + '">用 Bing 搜索</button>' +
+              '<button type="button" class="sf-btn" data-srp-ext="https://www.baidu.com/s?wd=' + eq + '">用百度搜索</button></div></div>');
+            return;
+          }
+          D.setHTML(listEl, list.map(function (r, i) {
+            var host = '';
+            try { host = new URL(r.url).hostname.replace(/^www\./, ''); } catch (e) { }
+            return '<div class="srp-item">' +
+              '<div class="srp-site"><span class="srp-num">' + (i + 1) + '</span><span class="srp-host">' + esc(host) + '</span>' +
+              '<button type="button" class="srp-open" data-srp-url="' + esc(r.url) + '" title="在窗口内打开"><span>' + D.icon('chevronR') + '</span>打开</button></div>' +
+              '<a class="srp-title" href="' + esc(r.url) + '" data-srp-url="' + esc(r.url) + '">' + esc(r.title) + '</a>' +
+              '<div class="srp-desc">' + esc(r.desc || '') + '</div></div>';
+          }).join('') + '<div class="srp-foot">搜索结果来自 ' + esc(res.engine || 'Bing') + ' · 点击结果将在 Safari 窗口内打开</div>');
+        }
+        if (searchCache[query]) { paint(searchCache[query]); return; }
+        searchViaBackend(query).then(function (res) {
+          searchCache[query] = res;
+          paint(res);
+        }).catch(function (e) {
+          paint({ ok: false, error: String((e && e.message) || e) });
+        });
+      }
+      function doSearch(raw, pushHist) {
+        var kw = String(raw || '').trim();
+        if (!kw) return;
+        if (pushHist !== false) push({ kind: 'search', q: kw });
+        renderSearchView(kw);
       }
       updateNav();
       body.addEventListener('click', function (e) {
         var sp = e.target.closest('[data-spfocus]');
         if (sp) { url.focus(); return; }
+        var srpUrl = e.target.closest('[data-srp-url]');
+        if (srpUrl) {
+          e.preventDefault();
+          visitWeb(srpUrl.dataset.srpUrl);
+          return;
+        }
+        var srpExt = e.target.closest('[data-srp-ext]');
+        if (srpExt) { openExternal(srpExt.dataset.srpExt); return; }
+        var srpRetry = e.target.closest('[data-srp-retry]');
+        if (srpRetry) {
+          var cq = cur();
+          if (cq && cq.kind === 'search') { delete searchCache[cq.q]; renderSearchView(cq.q); }
+          return;
+        }
         var wb = e.target.closest('[data-web]');
         if (wb) { visitWeb(wb.dataset.web); return; }
         var card = e.target.closest('.sp-card');
@@ -408,6 +515,9 @@ window.DSH = window.DSH || {};
             var c = cur();
             if (c.kind === 'web') {
               if (c.embed) render(c); else render(c);
+            } else if (c.kind === 'search') {
+              delete searchCache[c.q];
+              renderSearchView(c.q);
             } else renderPage(c.p);
           }
           if (a === 'ext' && webUrl) openExternal(webUrl);
@@ -662,8 +772,8 @@ window.DSH = window.DSH || {};
         if (ext) { visitWeb(ext); return; }
         if (map[v]) nav(map[v]);
         else if (v) {
-          // 关键词 → 用百度搜索（窗口内可内嵌显示）
-          showWeb('https://www.baidu.com/s?wd=' + encodeURIComponent(raw));
+          // 关键词（含中文）→ 原生搜索结果页，不再把百度直接塞进 iframe 导致空白
+          doSearch(raw.trim());
         } else url.blur();
       }
       url.addEventListener('keydown', function (e) {
@@ -889,6 +999,8 @@ window.DSH = window.DSH || {};
         '<div class="side-row" data-cat="dock">' + D.icon('grid') + 'Dock 与菜单栏</div>' +
         '<div class="side-row" data-cat="network">' + D.icon('network') + '网络</div>' +
         '<div class="side-row" data-cat="bluetooth">' + D.icon('bluetooth') + '蓝牙</div>' +
+        '<div class="side-row" data-cat="storage">' + D.icon('drive') + '存储</div>' +
+        '<div class="side-row" data-cat="hardware">' + D.icon('display') + '硬件自检</div>' +
         '<div class="side-row" data-cat="general">' + D.icon('gear') + '通用</div>' +
         '<div class="side-group">系统</div>' +
         '<div class="side-row" data-cat="about">' + D.icon('info') + '关于本机</div>' +
@@ -901,6 +1013,9 @@ window.DSH = window.DSH || {};
       var nativeBridge = (typeof window !== 'undefined' && window.dshNative && window.dshNative.call) ? window.dshNative : null;
       var wifiState = { networks: [], status: null, net: null, loading: false, error: '' };
       var btState = { devices: [], loading: false, error: '' };
+      var hwState = { items: [], summary: '', loading: false, error: '' };
+      var persistState = { data: null, loading: false, error: '' };
+      var wpBusy = false;
       function ncall(method) {
         if (!nativeBridge) return Promise.resolve({ ok: false, error: 'not-desktop' });
         var args = Array.prototype.slice.call(arguments, 1);
@@ -925,18 +1040,36 @@ window.DSH = window.DSH || {};
           '<div class="set-seg" data-seg="accent"><button data-v="#0a84ff" style="color:#0a84ff">●</button><button data-v="#af52de" style="color:#af52de">●</button><button data-v="#30d158" style="color:#30d158">●</button><button data-v="#ff9f0a" style="color:#ff9f0a">●</button></div></div>' +
           '</div>' +
           '<div class="set-card"><div class="set-row"><div><div class="sr-t">动态壁纸色调</div><div class="sr-d">桌面背景会随深浅模式自动微调</div></div><div class="switch on"></div></div></div>';
-        if (cat === 'wallpaper') return '<h2>墙纸</h2><div class="set-sub">挑一张今天的桌面背景</div>' +
+        if (cat === 'wallpaper') {
+          var user = D.wallpapers ? D.wallpapers.list() : [];
+          var activeRec = (s.customWallpaperId && D.wallpapers && D.wallpapers.active) ? D.wallpapers.active() : null;
+          var curName = activeRec ? activeRec.name : (s.customWallpaper ? '内置照片' : '#' + (s.wallpaper + 1));
+          var curDesc = activeRec ? ('来自「我的图片」' + (activeRec.width ? ' · ' + activeRec.width + '×' + activeRec.height : '')) :
+            (s.customWallpaper ? '来自内置照片图库' : '也可以在终端里输入 wallpaper 0-3');
+          return '<h2>墙纸</h2><div class="set-sub">挑一张今天的桌面背景，或添加自己的图片</div>' +
           '<div class="wp-picks">' + [0, 1, 2, 3].map(function (i) {
-            var on = !s.customWallpaper && s.wallpaper === i;
+            var on = !s.customWallpaper && !s.customWallpaperId && s.wallpaper === i;
             return '<div class="wp-pick ' + (on ? 'on' : '') + '" data-wp="' + i + '"><div class="wp' + i + '"></div><span>' + ['日落橙', '星云蓝', '暮光粉', '深夜蓝'][i] + '</span></div>';
           }).join('') + '</div>' +
-          '<div class="wp-local"><div class="wp-local-head"><div><div class="sr-t">添加本机图片</div><div class="sr-d">从内置照片图库里挑选一张作为壁纸</div></div>' +
-          '<button class="btn primary" data-act="addphoto">' + D.icon('plus') + ' 选择照片</button></div>' +
+          '<div class="wp-local"><div class="wp-local-head"><div><div class="sr-t">我的图片</div><div class="sr-d">从本机添加 JPG / PNG / WebP 图片，自动压缩并保存在本机（离线可用）</div></div>' +
+          '<button class="btn primary" data-act="addfile">' + D.icon('plus') + ' 添加图片</button></div>' +
+          '<div class="wp-user-grid">' + (user.length ? user.map(function (r) {
+            var on2 = s.customWallpaperId === r.id;
+            return '<div class="wp-user' + (on2 ? ' on' : '') + '" data-userwp="' + esc(r.id) + '" title="' + esc(r.name) + '">' +
+              '<i style="background-image:url(' + esc(r.data) + ')"></i>' +
+              '<button type="button" class="wp-del" data-wpdel="' + esc(r.id) + '" title="删除这张图片">' + D.icon('x') + '</button>' +
+              '<span>' + esc(r.name) + '</span></div>';
+          }).join('') : '<div class="wp-user-empty">' + D.icon('image') + '<span>还没有自己的图片，点右上角「添加图片」从本机选择</span></div>') + '</div>' +
+          '<input type="file" class="wp-file" data-wpfile accept="image/*" multiple style="display:none">' +
+          '</div>' +
+          '<div class="wp-local"><div class="wp-local-head"><div><div class="sr-t">内置照片图库</div><div class="sr-d">12 张离线渐变照片</div></div>' +
+          '<button class="btn" data-act="addphoto">' + (wpPickerOpen ? '收起' : '展开') + '</button></div>' +
           '<div class="wp-photo-grid' + (wpPickerOpen ? '' : ' hidden') + '">' + GRADS.map(function (g, i) {
-            var on = s.customWallpaper === g;
-            return '<div class="wp-photo' + (on ? ' on' : '') + '" data-localwp="' + i + '" title="' + PHOTO_NAMES[i] + '"><i style="background:' + g + '"></i><span>' + PHOTO_NAMES[i] + '</span></div>';
+            var on3 = s.customWallpaper === g;
+            return '<div class="wp-photo' + (on3 ? ' on' : '') + '" data-localwp="' + i + '" title="' + PHOTO_NAMES[i] + '"><i style="background:' + g + '"></i><span>' + PHOTO_NAMES[i] + '</span></div>';
           }).join('') + '</div></div>' +
-          '<div class="set-card" style="margin-top:18px"><div class="set-row"><div><div class="sr-t">当前壁纸</div><div class="sr-d" data-localwp-desc>' + (s.customWallpaper ? '来自内置照片图库' : '也可以在终端里输入 wallpaper 0-3') + '</div></div><b style="font-size:12px" data-localwp-cur>' + (s.customWallpaper ? '照片' : '#' + (s.wallpaper + 1)) + '</b></div></div>';
+          '<div class="set-card" style="margin-top:18px"><div class="set-row"><div><div class="sr-t">当前壁纸</div><div class="sr-d" data-localwp-desc>' + esc(curDesc) + '</div></div><b style="font-size:12px" data-localwp-cur>' + esc(curName) + '</b></div></div>';
+        }
         if (cat === 'dock') return '<h2>Dock 与菜单栏</h2><div class="set-sub">调整程序坞的外观与行为</div>' +
           '<div class="set-card">' +
           '<div class="set-row"><div><div class="sr-t">Dock 大小</div><div class="sr-d">' + s.dockSize + ' px</div></div>' +
@@ -990,16 +1123,59 @@ window.DSH = window.DSH || {};
             (btState.error ? '<div class="nw-err">' + esc(btState.error) + '</div>' : '') +
             '<button class="btn primary" data-bt="settings">' + D.icon('bluetooth') + ' 打开 Windows 蓝牙设置（配对新设备）…</button>';
         }
-        if (cat === 'general') return '<h2>通用</h2><div class="set-sub">系统行为与启动选项</div>' +
+        if (cat === 'storage') {
+          if (!nativeBridge) return '<h2>存储</h2><div class="set-sub">持久化与设置保存</div>' +
+            '<div class="native-note">' + D.icon('info') + '<div><b>持久化检测需要本地桥接</b>' +
+            '<p>dsh OS Linux 版与桌面版会通过本地桥接检测 persistence 分区是否在位；当前浏览器环境无法读取磁盘分区。</p></div></div>';
+          var pd = persistState.data || {};
+          var loadingP = persistState.loading;
+          var badgeTxt = loadingP ? '检测中…' : (pd.enabled ? '已启用' : '未启用');
+          var badgeCls = loadingP ? 'warn' : (pd.enabled ? 'ok' : 'warn');
+          return '<h2>存储</h2><div class="set-sub">系统持久化与设置保存状态</div>' +
+            '<div class="set-card">' +
+            '<div class="set-row"><div><div class="sr-t">持久化存储</div><div class="sr-d">' +
+            (loadingP ? '正在检测 persistence 分区…' : (pd.enabled
+              ? '已检测到持久化分区，设置、壁纸图库与登录状态重启后仍会保留'
+              : '当前为纯内存 Live 模式，重启后设置、壁纸与登录状态会丢失')) +
+            '</div></div><span class="hw-badge ' + badgeCls + '">' + badgeTxt + '</span></div>' +
+            (pd.device ? '<div class="set-row"><div><div class="sr-t">持久化分区</div><div class="sr-d">' + esc(pd.device) + (pd.mountpoint ? ' → ' + esc(pd.mountpoint) : '') + '</div></div></div>' : '') +
+            '<div class="set-row"><div><div class="sr-t">如何启用</div><div class="sr-d">' + esc(pd.hint || '把 ISO 烧录到 U 盘后，在 U 盘上创建一个卷标为 persistence 的 ext4 分区，并在分区根目录放置 persistence.conf（内容为 / union 并换行），下次用它启动即可自动启用持久化。') + '</div></div></div>' +
+            '<div class="set-row"><div><div class="sr-t">重新检测</div><div class="sr-d">插拔持久化 U 盘后可以重新检测</div></div><button class="btn" data-persist="refresh">' + D.icon('refresh') + ' 重新检测</button></div>' +
+            '</div>' +
+            (persistState.error ? '<div class="nw-err">' + esc(persistState.error) + '</div>' : '') +
+            '<div class="set-card"><div class="set-row"><div><div class="sr-t">设置保存在哪里</div><div class="sr-d">界面设置存在 localStorage，自定义壁纸图片存在 IndexedDB 图库，两者都位于本机 Chromium 配置目录。</div></div></div></div>';
+        }
+        if (cat === 'hardware') {
+          if (!nativeBridge) return noDesktopNote('硬件自检', '检查无线网卡、显卡驱动、声卡与蓝牙状态');
+          var hwItems = hwState.items || [];
+          function hwLabel(st) { return st === 'ok' ? '正常' : (st === 'error' ? '异常' : '注意'); }
+          return '<h2>硬件自检</h2><div class="set-sub">检查无线网卡、显卡驱动、声卡、蓝牙与固件，给出 DSH 风格的处理建议</div>' +
+            '<div class="set-card"><div class="set-row"><div><div class="sr-t">检测概览</div><div class="sr-d">' +
+            (hwState.loading ? '正在检测硬件…' : esc(hwState.summary || '点击右侧按钮开始检测')) +
+            '</div></div><button class="btn" data-hw="refresh">' + D.icon('refresh') + ' 重新检测</button></div></div>' +
+            (hwState.loading ? '<div class="nw-empty" style="padding:18px">正在检测…</div>' :
+              hwItems.length ? '<div class="hw-list">' + hwItems.map(function (it) {
+                var st = it.status || 'ok';
+                return '<div class="hw-item ' + st + '"><span class="hw-dot"></span><div class="hw-main">' +
+                  '<div class="hw-title"><b>' + esc(it.name) + '</b><span class="hw-badge ' + st + '">' + hwLabel(st) + '</span></div>' +
+                  '<div class="hw-detail">' + esc(it.detail || '') + '</div>' +
+                  (it.hint ? '<div class="hw-hint">' + esc(it.hint) + '</div>' : '') +
+                  '</div></div>';
+              }).join('') + '</div>' : '') +
+            (hwState.error ? '<div class="nw-err">' + esc(hwState.error) + '</div>' : '');
+        }
+        if (cat === 'general') return '<h2>通用</h2><div class="set-sub">系统行为、启动选项与恢复</div>' +
           '<div class="set-card">' +
           '<div class="set-row"><div><div class="sr-t">开机动画</div><div class="sr-d">下次刷新页面时播放启动画面</div></div>' +
           '<div class="switch ' + (s.boot ? 'on' : '') + '" data-sw="boot"></div></div>' +
           '<div class="set-row"><div><div class="sr-t">桌面小组件</div></div>' +
           '<div class="switch ' + (s.widgets ? 'on' : '') + '" data-sw="widgets"></div></div>' +
           '</div>' +
-          '<div class="set-card"><div class="set-row"><div><div class="sr-t">重新启动</div><div class="sr-d">重新播放开机动画</div></div><button class="btn" data-act="reboot">' + D.icon('restart') + ' 重新启动</button></div>' +
+          '<div class="set-card"><div class="set-row"><div><div class="sr-t">重新启动</div><div class="sr-d">重新播放开机动画，保留登录状态</div></div><button class="btn" data-act="reboot">' + D.icon('restart') + ' 重新启动</button></div>' +
           '<div class="set-row"><div><div class="sr-t">锁定屏幕</div></div><button class="btn" data-act="lock">锁定</button></div>' +
-          '<div class="set-row"><div><div class="sr-t">重置所有设置</div><div class="sr-d">恢复默认外观、壁纸与 Dock</div></div><button class="btn" data-act="reset">重置</button></div></div>';
+          '<div class="set-row"><div><div class="sr-t">退出登录</div><div class="sr-d">清除登录状态，返回账号登录页；崩溃自愈重启后也会按它决定回到桌面还是登录页</div></div><button class="btn" data-act="logout">退出登录</button></div>' +
+          '<div class="set-row"><div><div class="sr-t">系统恢复</div><div class="sr-d">打开崩溃恢复界面：正常启动、安全模式、重置设置或复制诊断信息</div></div><button class="btn" data-act="recovery">' + D.icon('power') + ' 打开恢复界面</button></div>' +
+          '<div class="set-row"><div><div class="sr-t">重置所有设置</div><div class="sr-d">恢复默认外观、壁纸与 Dock（我的图片图库会保留）</div></div><button class="btn" data-act="reset">重置</button></div></div>';
         return '<h2>关于本机</h2><div class="set-sub">dsh OS 1.0.8 · Web Edition</div>' +
           '<div class="about-hero"><div class="ah-logo">' + D.logo('#0a84ff') + '</div><h1>dsh OS</h1><p>版本 1.0.8（内部版本 26A001）</p></div>' +
           '<div class="about-specs">' +
@@ -1020,6 +1196,8 @@ window.DSH = window.DSH || {};
         D.setHTML(main, pane(cat)); updateSeg();
         if (cat === 'network' && nativeBridge) { loadWifi(); }
         if (cat === 'bluetooth' && nativeBridge) { loadBt(); }
+        if (cat === 'storage' && nativeBridge) { loadPersistence(); }
+        if (cat === 'hardware' && nativeBridge) { loadHardware(); }
       }
       function checkNet() {
         ncall('netCheck').then(function (r) {
@@ -1057,6 +1235,41 @@ window.DSH = window.DSH || {};
         }).catch(function (e) {
           btState.loading = false; btState.error = String(e);
           if (activeCat === 'bluetooth') { D.setHTML(main, pane('bluetooth')); updateSeg(); }
+        });
+      }
+      function loadPersistence() {
+        persistState.loading = true; persistState.error = '';
+        if (activeCat === 'storage') { D.setHTML(main, pane('storage')); updateSeg(); }
+        ncall('persistenceStatus').then(function (r) {
+          persistState.loading = false;
+          if (r && r.ok) { persistState.data = r; }
+          else {
+            persistState.data = null;
+            persistState.error = '当前平台暂不支持持久化检测' + (r && r.error ? '（' + r.error + '）' : '');
+          }
+          if (activeCat === 'storage') { D.setHTML(main, pane('storage')); updateSeg(); }
+        }).catch(function (e) {
+          persistState.loading = false; persistState.error = String(e);
+          if (activeCat === 'storage') { D.setHTML(main, pane('storage')); updateSeg(); }
+        });
+      }
+      function loadHardware() {
+        hwState.loading = true; hwState.error = '';
+        if (activeCat === 'hardware') { D.setHTML(main, pane('hardware')); updateSeg(); }
+        ncall('hardwareCheck').then(function (r) {
+          hwState.loading = false;
+          if (r && r.ok) {
+            hwState.items = r.items || [];
+            hwState.summary = r.summary || '';
+            hwState.error = '';
+          } else {
+            hwState.items = []; hwState.summary = '';
+            hwState.error = '当前平台暂不支持硬件自检' + (r && r.error ? '（' + r.error + '）' : '');
+          }
+          if (activeCat === 'hardware') { D.setHTML(main, pane('hardware')); updateSeg(); }
+        }).catch(function (e) {
+          hwState.loading = false; hwState.error = String(e);
+          if (activeCat === 'hardware') { D.setHTML(main, pane('hardware')); updateSeg(); }
         });
       }
       var activeCat = 'appearance';
@@ -1113,30 +1326,43 @@ window.DSH = window.DSH || {};
         var wp = e.target.closest('[data-wp]');
         if (wp) {
           D.os.setWallpaper(+wp.dataset.wp);
-          qa('.wp-pick', main).forEach(function (x) { x.classList.toggle('on', x === wp); });
-          qa('.wp-photo', main).forEach(function (x) { x.classList.remove('on'); });
-          var cur = q('[data-localwp-cur]', main); if (cur) cur.textContent = '#' + (+wp.dataset.wp + 1);
-          var dsc = q('[data-localwp-desc]', main); if (dsc) dsc.textContent = '也可以在终端里输入 wallpaper 0-3';
+          show('wallpaper');
           return;
         }
         var add = e.target.closest('[data-act="addphoto"]');
         if (add) {
           wpPickerOpen = !wpPickerOpen;
-          var grid = q('.wp-photo-grid', main);
-          if (grid) grid.classList.toggle('hidden', !wpPickerOpen);
+          show('wallpaper');
+          return;
+        }
+        var addFile = e.target.closest('[data-act="addfile"]');
+        if (addFile) {
+          var finp = q('[data-wpfile]', main);
+          if (finp) finp.click();
+          return;
+        }
+        var wpDel = e.target.closest('[data-wpdel]');
+        if (wpDel) {
+          var did = wpDel.dataset.wpdel;
+          D.wallpapers.remove(did).then(function () { if (activeCat === 'wallpaper') show('wallpaper'); });
+          return;
+        }
+        var userWp = e.target.closest('[data-userwp]');
+        if (userWp) {
+          if (D.os.setWallpaperImage(userWp.dataset.userwp)) show('wallpaper');
           return;
         }
         var local = e.target.closest('[data-localwp]');
         if (local) {
           var gi = +local.dataset.localwp;
           D.os.setCustomWallpaper(GRADS[gi]);
-          qa('.wp-photo', main).forEach(function (x) { x.classList.toggle('on', x === local); });
-          qa('.wp-pick', main).forEach(function (x) { x.classList.remove('on'); });
-          var cur2 = q('[data-localwp-cur]', main); if (cur2) cur2.textContent = '照片';
-          var dsc2 = q('[data-localwp-desc]', main); if (dsc2) dsc2.textContent = '来自内置照片图库';
-          D.os.toast('墙纸', '已把「' + PHOTO_NAMES[gi] + '」设为桌面背景', 'image');
+          show('wallpaper');
           return;
         }
+        var hwBtn = e.target.closest('[data-hw]');
+        if (hwBtn) { loadHardware(); return; }
+        var pBtn = e.target.closest('[data-persist]');
+        if (pBtn) { loadPersistence(); return; }
         var sw = e.target.closest('[data-sw]');
         if (sw) { var k = sw.dataset.sw; s[k] = !s[k]; sw.classList.toggle('on', s[k]); D.os.save(); D.os.applySettings(); return; }
         var act = e.target.closest('[data-act]');
@@ -1144,9 +1370,35 @@ window.DSH = window.DSH || {};
           var a = act.dataset.act;
           if (a === 'reboot') D.os.reboot();
           if (a === 'lock') D.os.lock();
+          if (a === 'logout') D.os.logout();
+          if (a === 'recovery') D.os.recovery();
           if (a === 'about') D.os.open('about');
-          if (a === 'reset') { D.os.reset(); show('appearance'); D.os.toast('系统设置', '已恢复默认设置', 'gear'); }
+          if (a === 'reset') { D.os.reset(); show('appearance'); D.os.toast('系统设置', '已恢复默认设置，我的图片图库仍然保留', 'gear'); }
         }
+      });
+      main.addEventListener('change', function (e) {
+        var inp = e.target.closest('[data-wpfile]');
+        if (!inp) return;
+        var files = Array.prototype.slice.call(inp.files || []);
+        if (!files.length) return;
+        if (wpBusy) { D.os.toast('墙纸', '正在处理上一批图片，请稍候', 'image'); return; }
+        wpBusy = true;
+        var okCount = 0, failList = [];
+        D.os.toast('墙纸', '正在处理 ' + files.length + ' 张图片…', 'image');
+        var chain = Promise.resolve();
+        files.forEach(function (f) {
+          chain = chain.then(function () {
+            return D.wallpapers.addFile(f).then(function () { okCount++; })
+              .catch(function (err) { failList.push((f.name || '图片') + '：' + (err && err.message ? err.message : err)); });
+          });
+        });
+        chain.then(function () {
+          wpBusy = false;
+          inp.value = '';
+          if (activeCat === 'wallpaper') show('wallpaper');
+          if (okCount > 0) D.os.toast('墙纸', '已添加 ' + okCount + ' 张图片' + (failList.length ? '，' + failList.length + ' 张失败' : '') + '，最后一张已设为桌面壁纸', 'wallpaper');
+          else if (failList.length) D.os.toast('墙纸', failList[0], 'info');
+        });
       });
       main.addEventListener('input', function (e) {
         var r = e.target.closest('[data-range]'); if (!r) return;
