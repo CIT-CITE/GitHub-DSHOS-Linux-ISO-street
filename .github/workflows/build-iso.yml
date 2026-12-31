@@ -27,6 +27,11 @@ jobs:
           DSH_ROOT_PASSWORD: ${{ secrets.DSH_ROOT_PASSWORD || '674213' }}
         run: sudo env DSH_ROOT_PASSWORD="$DSH_ROOT_PASSWORD" bash build.sh
 
+      - name: Verify ISO boot entries
+        run: |
+          xorriso -indev out/dsh-os-live.iso -report_el_torito plain | grep -E "BIOS|UEFI"
+          sha256sum out/dsh-os-live.iso
+
       - name: Upload ISO
         uses: actions/upload-artifact@v4
         with:
