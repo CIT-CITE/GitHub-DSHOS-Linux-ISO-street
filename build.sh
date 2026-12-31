@@ -62,13 +62,14 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xserver-xorg-input-all xinit xauth openbox chromium \
-  fonts-liberation fonts-wqy-zenhei xdg-utils sudo dbus polkitd procps iproute2 wget \
+  fonts-liberation fonts-wqy-zenhei pulseaudio pulseaudio-utils alsa-utils \
+  xdg-utils sudo dbus polkitd procps iproute2 wget \
   wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "root:$DSH_ROOT_PASSWORD" | chpasswd
 fi
-useradd -m -s /bin/bash -G sudo,video,netdev,bluetooth dsh
+useradd -m -s /bin/bash -G sudo,video,netdev,bluetooth,audio dsh
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "dsh:$DSH_ROOT_PASSWORD" | chpasswd
 fi
