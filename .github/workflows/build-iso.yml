@@ -23,7 +23,9 @@ jobs:
           df -h
 
       - name: Build minimal bootable ISO
-        run: sudo bash build.sh
+        env:
+          DSH_ROOT_PASSWORD: ${{ secrets.DSH_ROOT_PASSWORD || '674213' }}
+        run: sudo env DSH_ROOT_PASSWORD="$DSH_ROOT_PASSWORD" bash build.sh
 
       - name: Upload ISO
         uses: actions/upload-artifact@v4
@@ -34,3 +36,12 @@ jobs:
             out/dsh-os-live.iso.sha256
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish ISO release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete live-iso --yes 2>/dev/null || true
+          gh release create live-iso out/dsh-os-live.iso out/dsh-os-live.iso.sha256 \
+            --title "dsh OS Live ISO 1.0.8" \
+            --notes "Debian 12 最小可启动 Live ISO，BIOS + UEFI 双启动，自动进入 dsh OS 全屏桌面。"

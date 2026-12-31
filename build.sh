@@ -20,7 +20,7 @@ mkdir -p "$ROOTFS" "$ISO/live" "$ISO/isolinux" "$ISO/boot/grub" "$OUT"
 
 echo "==> [2/8] debootstrap 最小 Debian 12 rootfs"
 PKGS="systemd-sysv,linux-image-amd64,live-boot,network-manager,bluez,python3,\
-xserver-xorg-core,xserver-xorg-video-all,xinit,openbox,chromium,\
+xserver-xorg-core,xserver-xorg-video-all,xinit,xauth,openbox,chromium,\
 sudo,locales,ca-certificates,dbus,polkitd,procps,iproute2,wget,\
 wireless-tools,wpasupplicant,isolinux,grub-pc-bin,grub-efi-amd64-bin"
 $SUDO debootstrap --arch=amd64 --variant=minbase \
@@ -28,7 +28,16 @@ $SUDO debootstrap --arch=amd64 --variant=minbase \
   --include="$PKGS" \
   bookworm "$ROOTFS" http://deb.debian.org/debian
 
-echo "==> [3/8] 配置系统、用户与开机自启"
+echo "==> [3/8] 安装 dsh OS 前端、桥接与覆盖层"
+$SUDO cp -a "$ROOT/overlay/." "$ROOTFS/"
+$SUDO mkdir -p "$ROOTFS/usr/share/dsh-os"
+$SUDO cp -a "$ROOT/www/." "$ROOTFS/usr/share/dsh-os/"
+$SUDO cp "$ROOT/bridge/linux-bridge.js" "$ROOTFS/usr/share/dsh-os/js/"
+$SUDO cp "$ROOT/bridge/dsh_bridge.py" "$ROOTFS/usr/local/bin/dsh-bridge"
+$SUDO chmod +x "$ROOTFS/usr/local/bin/dsh-bridge" "$ROOTFS/usr/local/bin/dsh-xsession"
+$SUDO python3 "$ROOT/inject_bridge.py" "$ROOTFS/usr/share/dsh-os"
+
+echo "==> [4/8] 配置系统、用户与开机自启"
 $SUDO tee "$ROOTFS/etc/apt/sources.list" >/dev/null <<'EOF'
 deb http://deb.debian.org/debian bookworm main contrib non-free-firmware
 deb http://security.debian.org/debian-security bookworm-security main contrib non-free-firmware
@@ -42,7 +51,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-$SUDO chroot "$ROOTFS" /bin/bash -c '
+$SUDO env DSH_ROOT_PASSWORD="${DSH_ROOT_PASSWORD:-}" chroot "$ROOTFS" /bin/bash -c '
 set -e
 echo "dsh-os" > /etc/hostname
 echo "127.0.0.1 localhost dsh-os" > /etc/hosts
@@ -58,16 +67,7 @@ locale-gen en_US.UTF-8
 systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
 update-initramfs -u -k all
 '
-
-echo "==> [4/8] 安装 dsh OS 前端、桥接与覆盖层"
-$SUDO cp -a "$ROOT/overlay/." "$ROOTFS/"
-$SUDO mkdir -p "$ROOTFS/usr/share/dsh-os"
-$SUDO cp -a "$ROOT/www/." "$ROOTFS/usr/share/dsh-os/"
-$SUDO cp "$ROOT/bridge/linux-bridge.js" "$ROOTFS/usr/share/dsh-os/js/"
-$SUDO cp "$ROOT/bridge/dsh_bridge.py" "$ROOTFS/usr/local/bin/dsh-bridge"
-$SUDO chmod +x "$ROOTFS/usr/local/bin/dsh-bridge" "$ROOTFS/usr/local/bin/dsh-xsession"
 $SUDO chown -R 1000:1000 "$ROOTFS/home/dsh"
-$SUDO python3 "$ROOT/inject_bridge.py" "$ROOTFS/usr/share/dsh-os"
 
 echo "==> [5/8] 提取内核与 initrd"
 KVER="$(ls "$ROOTFS/lib/modules" | head -n 1)"
