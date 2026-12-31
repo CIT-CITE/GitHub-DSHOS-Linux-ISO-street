@@ -18,14 +18,10 @@ $SUDO apt-get install -y -qq debootstrap squashfs-tools xorriso mtools \
 rm -rf "$WORK" "$OUT"
 mkdir -p "$ROOTFS" "$ISO/live" "$ISO/isolinux" "$ISO/boot/grub" "$OUT"
 
-echo "==> [2/8] debootstrap 最小 Debian 12 rootfs"
-PKGS="systemd-sysv,linux-image-amd64,live-boot,network-manager,bluez,python3,\
-xserver-xorg-core,xserver-xorg-video-all,xinit,xauth,openbox,chromium,\
-sudo,locales,ca-certificates,dbus,polkitd,procps,iproute2,wget,\
-wireless-tools,wpasupplicant,isolinux,grub-pc-bin,grub-efi-amd64-bin"
+echo "==> [2/8] debootstrap 最小 Debian 12 基础系统"
 $SUDO debootstrap --arch=amd64 --variant=minbase \
   --components=main,contrib,non-free-firmware \
-  --include="$PKGS" \
+  --include=ca-certificates,locales,linux-image-amd64 \
   bookworm "$ROOTFS" http://deb.debian.org/debian
 
 echo "==> [3/8] 安装 dsh OS 前端、桥接与覆盖层"
@@ -37,11 +33,12 @@ $SUDO cp "$ROOT/bridge/dsh_bridge.py" "$ROOTFS/usr/local/bin/dsh-bridge"
 $SUDO chmod +x "$ROOTFS/usr/local/bin/dsh-bridge" "$ROOTFS/usr/local/bin/dsh-xsession"
 $SUDO python3 "$ROOT/inject_bridge.py" "$ROOTFS/usr/share/dsh-os"
 
-echo "==> [4/8] 配置系统、用户与开机自启"
+echo "==> [4/8] 在 chroot 内安装桌面组件并配置开机自启"
 $SUDO tee "$ROOTFS/etc/apt/sources.list" >/dev/null <<'EOF'
 deb http://deb.debian.org/debian bookworm main contrib non-free-firmware
 deb http://security.debian.org/debian-security bookworm-security main contrib non-free-firmware
 EOF
+$SUDO cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 
 $SUDO mount --bind /dev "$ROOTFS/dev"
 $SUDO mount --bind /proc "$ROOTFS/proc"
@@ -55,6 +52,19 @@ $SUDO env DSH_ROOT_PASSWORD="${DSH_ROOT_PASSWORD:-}" chroot "$ROOTFS" /bin/bash 
 set -e
 echo "dsh-os" > /etc/hostname
 echo "127.0.0.1 localhost dsh-os" > /etc/hosts
+cat > /usr/sbin/policy-rc.d <<POL
+#!/bin/sh
+exit 101
+POL
+chmod +x /usr/sbin/policy-rc.d
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y --no-install-recommends \
+  systemd-sysv live-boot network-manager bluez python3 \
+  xserver-xorg-core xserver-xorg-video-all xinit xauth openbox chromium \
+  fonts-liberation xdg-utils sudo dbus polkitd procps iproute2 wget \
+  wireless-tools wpasupplicant isolinux grub-pc-bin grub-efi-amd64-bin
+rm -f /usr/sbin/policy-rc.d
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "root:$DSH_ROOT_PASSWORD" | chpasswd
 fi
