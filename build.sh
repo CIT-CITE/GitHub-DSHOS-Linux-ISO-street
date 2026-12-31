@@ -109,6 +109,10 @@ LABEL dshos
   MENU LABEL dsh OS (Live)
   KERNEL /live/vmlinuz
   APPEND initrd=/live/initrd.img boot=live persistence quiet
+LABEL dshos-recovery
+  MENU LABEL dsh OS (Recovery Mode)
+  KERNEL /live/vmlinuz
+  APPEND initrd=/live/initrd.img boot=live persistence quiet dsh.recovery=1
 EOF
 
 $SUDO tee "$WORK/grub.cfg" >/dev/null <<'EOF'
@@ -116,6 +120,10 @@ set default=0
 set timeout=5
 menuentry "dsh OS (Live)" {
   linux /live/vmlinuz boot=live persistence quiet
+  initrd /live/initrd.img
+}
+menuentry "dsh OS (Recovery Mode)" {
+  linux /live/vmlinuz boot=live persistence quiet dsh.recovery=1
   initrd /live/initrd.img
 }
 EOF
