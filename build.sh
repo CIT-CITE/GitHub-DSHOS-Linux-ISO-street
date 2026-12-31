@@ -61,7 +61,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
-  xserver-xorg-core xserver-xorg-video-all xinit xauth openbox chromium \
+  xserver-xorg-core xserver-xorg-video-all xserver-xorg-input-all xinit xauth openbox chromium \
   fonts-liberation fonts-wqy-zenhei xdg-utils sudo dbus polkitd procps iproute2 wget \
   wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
