@@ -161,6 +161,13 @@ body[data-theme="dark"] #wallpaper{filter:brightness(.62) saturate(.9)}
 .login-back{margin-top:2px;padding:4px;border:none;background:none;cursor:pointer}
 .win-link{color:#7cc3ff;font-size:13px}
 .win-link:hover{color:#a8d8ff;text-decoration:underline}
+.win-links{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:10px}
+.win-user-list{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+.win-user-list[hidden]{display:none}
+.win-user-chip{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid rgba(255,255,255,.22);border-radius:18px;background:rgba(255,255,255,.10);color:#fff;font-size:12.5px;cursor:pointer;transition:background .14s}
+.win-user-chip:hover{background:rgba(255,255,255,.20)}
+.win-user-chip b{font-weight:500}
+.win-user-chip span{opacity:.65;font-size:11px}
 .login-error{margin-top:18px;color:#ff9d9d;font-size:13px;text-align:center;min-height:18px}
 .login-error.hidden{display:none}
 .login-foot{margin-top:30px;font-size:11.5px;color:rgba(255,255,255,.42);letter-spacing:.04em}

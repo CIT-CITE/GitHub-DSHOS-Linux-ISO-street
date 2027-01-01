@@ -62,6 +62,7 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xserver-xorg-input-all xinit xauth openbox chromium \
+  virtualbox-guest-x11 virtualbox-guest-utils libgl1-mesa-dri mesa-utils \
   fonts-liberation fonts-wqy-zenhei pulseaudio pulseaudio-utils alsa-utils \
   firmware-linux-nonfree firmware-iwlwifi firmware-realtek amd64-microcode intel-microcode \
   x11-xserver-utils unclutter xdg-utils sudo dbus polkitd procps iproute2 wget \
@@ -77,7 +78,8 @@ fi
 echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
 echo "zh_CN.UTF-8 UTF-8" >> /etc/locale.gen
 locale-gen en_US.UTF-8 zh_CN.UTF-8
-systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
+systemctl enable NetworkManager bluetooth dsh-bridge vboxservice getty@tty1
+printf 'vboxguest\nvboxsf\nvboxvideo\n' >> /etc/initramfs-tools/modules
 update-initramfs -u -k all
 '
 $SUDO chown -R 1000:1000 "$ROOTFS/home/dsh"

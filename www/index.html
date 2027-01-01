@@ -55,7 +55,11 @@
           <input class="login-input" id="login-user" type="text" placeholder="账号名" autocomplete="off" spellcheck="false">
           <button class="login-btn win-arrow" type="submit" aria-label="下一步">&#8594;</button>
         </div>
-        <button class="login-back win-link" type="button" id="login-hint" hidden>登录选项</button>
+        <div class="win-user-list" id="login-user-list" hidden></div>
+        <div class="win-links">
+          <button class="login-back win-link" type="button" id="login-hint" hidden>登录选项</button>
+          <button class="login-back win-link" type="button" id="login-forgot">忘记密码？</button>
+        </div>
       </form>
 
       <!-- 步骤 2：密码 -->
@@ -75,6 +79,16 @@
         <input class="login-input" id="reg-pass2" type="password" placeholder="再输入一次密码" autocomplete="off">
         <button class="login-btn win-wide" type="submit">创建账号</button>
         <button class="login-back win-link" type="button" id="reg-back">返回登录</button>
+      </form>
+
+      <!-- 步骤 4：用恢复码找回密码（恢复码保存在宿主机 D 盘 recovery-codes.txt） -->
+      <form class="login-step hidden" id="login-step-reset" autocomplete="off">
+        <input class="login-input" id="reset-user" type="text" placeholder="账号名" autocomplete="off" spellcheck="false">
+        <input class="login-input" id="reset-code" type="text" placeholder="恢复码（如 ABCD-EFGH）" autocomplete="off" spellcheck="false">
+        <input class="login-input" id="reset-pass" type="password" placeholder="新密码（至少 6 位）" autocomplete="off">
+        <input class="login-input" id="reset-pass2" type="password" placeholder="再输入一次新密码" autocomplete="off">
+        <button class="login-btn win-wide" type="submit">重置密码</button>
+        <button class="login-back win-link" type="button" id="reset-back">返回登录</button>
       </form>
 
       <div class="login-error hidden" id="login-error">账号名或密码错误，请重新输入</div>

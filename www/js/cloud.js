@@ -197,6 +197,20 @@ window.DSH = window.DSH || {};
     }).catch(function () { return null; });
   }
   function me() { return req('GET', '/me'); }
+  function listUsers() {
+    return pickServer().then(function () {
+      return req('GET', '/users', undefined, { noAuth: true });
+    }).then(function (res) { return (res && res.users) || []; }).catch(function () { return []; });
+  }
+  function resetPassword(name, code, newPass) {
+    return pickServer().then(function () {
+      return req('POST', '/reset-password', {
+        username: String(name || '').trim(),
+        recoveryCode: String(code || '').trim().toUpperCase(),
+        newPassword: String(newPass || '')
+      }, { noAuth: true });
+    });
+  }
 
   function localState() {
     try { return JSON.parse(localStorage.getItem('dsh.state') || '{}') || {}; } catch (e) { return {}; }
@@ -345,6 +359,8 @@ window.DSH = window.DSH || {};
     login: login,
     logout: logout,
     tryAutoLogin: tryAutoLogin,
+    listUsers: listUsers,
+    resetPassword: resetPassword,
     me: me,
     pull: pull,
     push: push,

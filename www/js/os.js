@@ -1082,9 +1082,13 @@ window.DSH = window.DSH || {};
   function initLogin() {
     var gate = q('#login-gate');
     if (!gate) return;
-    var formUser = q('#login-step-user'), formPass = q('#login-step-pass'), formReg = q('#login-step-reg');
+    var formUser = q('#login-step-user'), formPass = q('#login-step-pass'),
+        formReg = q('#login-step-reg'), formReset = q('#login-step-reset');
     var inUser = q('#login-user'), inPass = q('#login-pass');
     var regUser = q('#reg-user'), regPass = q('#reg-pass'), regPass2 = q('#reg-pass2');
+    var resetUser = q('#reset-user'), resetCode = q('#reset-code'),
+        resetPass = q('#reset-pass'), resetPass2 = q('#reset-pass2');
+    var userList = q('#login-user-list');
     var errEl = q('#login-error');
     var DEFAULT_ERR = '账号名或密码错误，请重新输入';
     var USER_RE = /^[A-Za-z0-9_.-]{2,24}$/;
@@ -1119,10 +1123,11 @@ window.DSH = window.DSH || {};
       if (subEl) subEl.textContent = sub;
     }
     function showStep(step) {
-      [formUser, formPass, formReg].forEach(function (f) { if (f) f.classList.add('hidden'); });
+      [formUser, formPass, formReg, formReset].forEach(function (f) { if (f) f.classList.add('hidden'); });
       if (step === 'user' && formUser) { formUser.classList.remove('hidden'); loginStep = 'user'; setAvatarPerson(); setHead('dsh OS', '请输入账号名以继续'); inUser.focus(); }
       if (step === 'pass' && formPass) { formPass.classList.remove('hidden'); loginStep = 'pass'; setAvatarInitial(pendingUser); setHead(pendingUser || 'dsh OS', '请输入密码'); inPass.focus(); }
       if (step === 'reg' && formReg) { formReg.classList.remove('hidden'); loginStep = 'reg'; setAvatarPerson(); setHead('创建账号', '注册云端账号，资料将保存在服务器'); regUser.focus(); }
+      if (step === 'reset' && formReset) { formReset.classList.remove('hidden'); loginStep = 'reset'; setAvatarPerson(); setHead('找回密码', '使用恢复码重置账号密码'); resetUser.focus(); }
       clearErr();
     }
     function setBusy(btn, busy, text) {
@@ -1265,9 +1270,71 @@ window.DSH = window.DSH || {};
     });
 
     // 输入时隐藏错误提示
-    [inUser, inPass, regUser, regPass, regPass2].forEach(function (el) {
+    [inUser, inPass, regUser, regPass, regPass2, resetUser, resetCode, resetPass, resetPass2].forEach(function (el) {
       if (!el) return;
       el.addEventListener('input', function () { errEl.classList.add('hidden'); el.classList.remove('shake'); });
+    });
+
+    /* 多用户切换：内网列出云端已注册账号，点击即切到该账号密码步骤 */
+    function loadUserList() {
+      if (!userList || !D.cloud || !D.cloud.listUsers) return;
+      D.cloud.listUsers().then(function (users) {
+        if (!users || !users.length) return;
+        userList.innerHTML = '';
+        users.slice(0, 6).forEach(function (u) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'win-user-chip';
+          var b = document.createElement('b'); b.textContent = u.username;
+          var s = document.createElement('span'); s.textContent = '切换';
+          chip.appendChild(b); chip.appendChild(s);
+          chip.addEventListener('click', function () {
+            pendingUser = u.username;
+            inUser.value = u.username;
+            formUser.classList.add('hidden');
+            formPass.classList.remove('hidden');
+            loginStep = 'pass';
+            setAvatarInitial(u.username);
+            setHead(u.username, '请输入密码');
+            clearErr();
+            setTimeout(function () { inPass.focus(); }, 60);
+          });
+          userList.appendChild(chip);
+        });
+        userList.hidden = false;
+      });
+    }
+    loadUserList();
+
+    var forgotBtn = q('#login-forgot');
+    if (forgotBtn) forgotBtn.addEventListener('click', function () {
+      showStep('reset');
+      resetUser.value = pendingUser || '';
+      resetCode.value = ''; resetPass.value = ''; resetPass2.value = '';
+      resetUser.focus();
+    });
+    var resetBack = q('#reset-back');
+    if (resetBack) resetBack.addEventListener('click', function () { showStep('user'); });
+    if (formReset) formReset.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var u = (resetUser.value || '').trim(), c = (resetCode.value || '').trim();
+      var p1 = resetPass.value || '', p2 = resetPass2.value || '';
+      if (!USER_RE.test(u)) { setErr('账号名需为 2–24 位字母、数字、下划线、点或连字符'); loginFail(resetUser); return; }
+      if (!c) { setErr('请输入恢复码（见宿主机 D 盘 recovery-codes.txt）'); loginFail(resetCode); return; }
+      if (p1.length < 6) { setErr('新密码至少需要 6 位'); loginFail(resetPass); return; }
+      if (p1 !== p2) { setErr('两次输入的新密码不一致'); loginFail(resetPass2); return; }
+      var btn = formReset.querySelector('.login-btn');
+      setBusy(btn, true, '重置中…');
+      D.cloud.resetPassword(u, c, p1).then(function (res) {
+        setBusy(btn, false, '重置密码');
+        showStep('user');
+        inUser.value = u;
+        setErr('密码已重置，请用新密码登录（新恢复码：' + ((res && res.recoveryCode) || '') + '，已写入 D 盘）');
+      }).catch(function (err) {
+        setBusy(btn, false, '重置密码');
+        setErr((err && err.message) || '重置失败，请检查恢复码');
+        loginFail(resetCode);
+      });
     });
 
     /* 受信任设备自动恢复登录：Live 系统重启后免输密码，失败则正常显示登录表单 */

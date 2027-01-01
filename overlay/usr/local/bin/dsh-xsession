@@ -84,6 +84,7 @@ while :; do
     --disable-backgrounding-occluded-windows \
     --disable-smooth-scrolling \
     --enable-unsafe-swiftshader \
+    --ignore-gpu-blocklist \
     --force-color-profile=srgb \
     --user-data-dir="$HOME/.config/dsh-chromium" \
     --app="$URL"

@@ -90,6 +90,7 @@ def init_db():
             username TEXT NOT NULL,
             username_lc TEXT NOT NULL UNIQUE,
             pass_hash TEXT NOT NULL,
+            recovery_hash TEXT,
             created_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS sessions (
@@ -126,12 +127,24 @@ def init_db():
             PRIMARY KEY (user_id, wp_id)
         );
         """)
+        # 兼容已有数据库：补齐 recovery_hash 列
+        cols = [r["name"] for r in con.execute("PRAGMA table_info(users)")]
+        if "recovery_hash" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN recovery_hash TEXT")
         # 预置演示账号，和前端离线演示账号一致
-        row = con.execute("SELECT id FROM users WHERE username_lc=?", (DEMO_USER.lower(),)).fetchone()
+        row = con.execute("SELECT id, recovery_hash FROM users WHERE username_lc=?",
+                          (DEMO_USER.lower(),)).fetchone()
         if not row:
+            code = make_recovery_code()
             con.execute(
-                "INSERT INTO users(username, username_lc, pass_hash, created_at) VALUES(?,?,?,?)",
-                (DEMO_USER, DEMO_USER.lower(), hash_password(DEMO_PASS), now_ms()))
+                "INSERT INTO users(username, username_lc, pass_hash, recovery_hash, created_at) VALUES(?,?,?,?,?)",
+                (DEMO_USER, DEMO_USER.lower(), hash_password(DEMO_PASS), hash_password(code), now_ms()))
+            append_recovery_code(DEMO_USER, code)
+        elif not row["recovery_hash"]:
+            code = make_recovery_code()
+            con.execute("UPDATE users SET recovery_hash=? WHERE id=?",
+                        (hash_password(code), row["id"]))
+            append_recovery_code(DEMO_USER, code)
         con.commit()
     finally:
         con.close()
@@ -157,6 +170,22 @@ def verify_password(password, stored):
         return secrets.compare_digest(dk.hex(), dk_hex)
     except Exception:
         return False
+
+
+def make_recovery_code():
+    """生成易记的一次性恢复码，例如 ABCD-EFGH。"""
+    h = secrets.token_hex(4).upper()
+    return h[:4] + "-" + h[4:]
+
+
+def append_recovery_code(username, code):
+    """恢复码明文只写宿主机 D 盘文件，不通过公网接口下发。"""
+    path = os.path.join(DATA_DIR, "recovery-codes.txt")
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("%s  %s  %s\n" % (username, code, time.strftime("%Y-%m-%d %H:%M:%S")))
+    except OSError:
+        pass
 
 
 def token_digest(token):
@@ -349,6 +378,12 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and sub == "/device-login":
             self._device_login(ip)
             return
+        if method == "POST" and sub == "/reset-password":
+            self._reset_password(ip)
+            return
+        if method == "GET" and sub == "/users":
+            self._list_users(ip)
+            return
 
         con = db_connect()
         try:
@@ -398,14 +433,16 @@ class Handler(BaseHTTPRequestHandler):
             exists = con.execute("SELECT 1 FROM users WHERE username_lc=?", (username.lower(),)).fetchone()
             if exists:
                 raise ApiError(409, "该账号名已被注册", "exists")
+            recovery = make_recovery_code()
             cur = con.execute(
-                "INSERT INTO users(username, username_lc, pass_hash, created_at) VALUES(?,?,?,?)",
-                (username, username.lower(), hash_password(password), now_ms()))
+                "INSERT INTO users(username, username_lc, pass_hash, recovery_hash, created_at) VALUES(?,?,?,?,?)",
+                (username, username.lower(), hash_password(password), hash_password(recovery), now_ms()))
             uid = cur.lastrowid
             token = create_session(con, uid)
             device_token = create_device_token(con, uid, ip) if is_private_ip(ip) else ""
             con.commit()
-            resp = {"ok": True, "token": token,
+            append_recovery_code(username, recovery)
+            resp = {"ok": True, "token": token, "recoveryCode": recovery,
                     "user": {"username": username, "createdAt": now_ms()}}
             if device_token:
                 resp["deviceToken"] = device_token
@@ -469,6 +506,47 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
             self._send_json(200, {"ok": True, "token": token,
                                   "user": {"username": row["username"], "createdAt": row["user_created"]}})
+        finally:
+            con.close()
+
+    def _reset_password(self, ip):
+        """用恢复码重置密码（恢复码保存在宿主机 D 盘 recovery-codes.txt）。"""
+        if not rate_allow("reset-password:" + ip, 10, 3600):
+            raise ApiError(429, "重置过于频繁，请稍后再试", "rate-limited")
+        body = self._read_json()
+        username = str(body.get("username") or "").strip()
+        code = str(body.get("recoveryCode") or "").strip().upper()
+        password = str(body.get("newPassword") or "")
+        if not USER_RE.match(username):
+            raise ApiError(400, "账号名格式无效", "bad-username")
+        if len(password) < 6 or len(password) > 72:
+            raise ApiError(400, "新密码长度需为 6–72 位", "bad-password")
+        con = db_connect()
+        try:
+            row = con.execute("SELECT * FROM users WHERE username_lc=?", (username.lower(),)).fetchone()
+            ok = bool(row) and bool(row["recovery_hash"]) and verify_password(code, row["recovery_hash"])
+            if not ok:
+                raise ApiError(401, "恢复码不正确", "bad-recovery")
+            new_code = make_recovery_code()
+            con.execute("UPDATE users SET pass_hash=?, recovery_hash=? WHERE id=?",
+                        (hash_password(password), hash_password(new_code), row["id"]))
+            con.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            con.execute("DELETE FROM trusted_devices WHERE user_id=?", (row["id"],))
+            con.commit()
+            append_recovery_code(row["username"], new_code)
+            self._send_json(200, {"ok": True, "recoveryCode": new_code})
+        finally:
+            con.close()
+
+    def _list_users(self, ip):
+        """内网列出已注册账号名，供登录页多用户切换；不返回任何凭据。"""
+        if not is_private_ip(ip):
+            raise ApiError(403, "仅内网支持账号列表", "forbidden")
+        con = db_connect()
+        try:
+            rows = con.execute("SELECT username, created_at FROM users ORDER BY created_at").fetchall()
+            self._send_json(200, {"ok": True, "users": [
+                {"username": r["username"], "createdAt": r["created_at"]} for r in rows]})
         finally:
             con.close()
 
