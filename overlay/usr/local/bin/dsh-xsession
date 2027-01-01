@@ -6,11 +6,9 @@ while [ "$i" -lt 60 ]; do
   sleep 0.5
   i=$((i + 1))
 done
-pulseaudio --start --exit-idle-time=-1 --disallow-exit=yes 2>/dev/null &
 xset s off
 xset s noblank
 xset -dpms
-unclutter -idle 1 -root 2>/dev/null &
 
 CRASH_FLAG="/tmp/dsh-recovery.flag"
 SESSION_LOG="$HOME/dsh-session.log"
@@ -53,7 +51,9 @@ while :; do
     --noerrdialogs \
     --disable-infobars \
     --disable-session-crashed-bubble \
-    --disable-features=Translate \
+    --disable-features=Translate,TranslateUI \
+    --disable-translate \
+    --lang=zh-CN \
     --disable-renderer-backgrounding \
     --disable-background-timer-throttling \
     --disable-backgrounding-occluded-windows \

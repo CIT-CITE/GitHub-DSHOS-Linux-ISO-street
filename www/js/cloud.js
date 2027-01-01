@@ -182,6 +182,20 @@ window.DSH = window.DSH || {};
     if (!t || !base()) return Promise.resolve(done());
     return req('POST', '/logout', {}, {}).then(done).catch(done);
   }
+  /* Live 系统重启后浏览器 localStorage 清空，用 D 盘记录的受信任设备自动恢复登录态 */
+  function tryAutoLogin() {
+    if (!configured()) return Promise.resolve(null);
+    return pickServer().then(function () {
+      return req('POST', '/device-login', {}, { noAuth: true });
+    }).then(function (res) {
+      if (res && res.ok && res.token) {
+        var name = (res.user && res.user.username) || '';
+        setAccount(res.token, name);
+        return res.user || { username: name };
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
   function me() { return req('GET', '/me'); }
 
   function localState() {
@@ -330,6 +344,7 @@ window.DSH = window.DSH || {};
     register: register,
     login: login,
     logout: logout,
+    tryAutoLogin: tryAutoLogin,
     me: me,
     pull: pull,
     push: push,

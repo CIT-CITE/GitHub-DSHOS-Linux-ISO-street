@@ -114,11 +114,11 @@ body[data-theme="dark"] #wallpaper{filter:brightness(.62) saturate(.9)}
 .lock-name{display:none}
 
 /* ============ 首次启动欢迎页（苹果激活风格） ============ */
-#welcome-gate{position:fixed;inset:0;z-index:11600;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#1d1d1f;background:linear-gradient(-45deg,#ffd1dc,#c9e7ff,#d9c8ff,#bfe9dd,#ffdcc9,#ffc9e0);background-size:400% 400%;animation:welcomeBg 16s ease infinite;transition:opacity .6s ease}
-@keyframes welcomeBg{0%{background-position:0% 50%}25%{background-position:45% 70%}50%{background-position:100% 50%}75%{background-position:55% 30%}100%{background-position:0% 50%}}
+/* 性能：静态渐变替代全屏无限动画，避免软件渲染下每帧重绘整屏 */
+#welcome-gate{position:fixed;inset:0;z-index:11600;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#1d1d1f;background:linear-gradient(-45deg,#ffd1dc,#c9e7ff,#d9c8ff,#bfe9dd,#ffdcc9,#ffc9e0);transition:opacity .6s ease}
 #welcome-gate.fade{opacity:0;pointer-events:none}
 .welcome-inner{text-align:center;transform:translateY(-14px)}
-.welcome-logo{width:104px;height:104px;margin:0 auto 26px;padding:14px;border-radius:26px;background:rgba(255,255,255,.55);box-shadow:0 10px 40px rgba(120,90,160,.22);backdrop-filter:blur(8px)}
+.welcome-logo{width:104px;height:104px;margin:0 auto 26px;padding:14px;border-radius:26px;background:rgba(255,255,255,.82);box-shadow:0 10px 40px rgba(120,90,160,.22)}
 .welcome-logo svg{width:100%;height:100%}
 .welcome-langs{height:66px;margin:6px auto 40px;display:flex;align-items:center;justify-content:center}
 #welcome-lang-svg{width:420px;max-width:88vw;height:66px;overflow:visible}

@@ -1030,9 +1030,10 @@ window.DSH = window.DSH || {};
       return;
     }
     if (welcomed && !forceWelcome) {
-      // 非首次：直接进入登录页
+      // 非首次：直接进入登录页，并尝试受信任设备免密恢复
       welcome.classList.add('hidden');
       if (login) login.classList.remove('hidden');
+      if (D.os && D.os.autoLogin) D.os.autoLogin();
       return;
     }
     // 首次：显示欢迎页，先隐藏登录页，启动多国语言描边动画
@@ -1057,6 +1058,7 @@ window.DSH = window.DSH || {};
         login.classList.remove('fade');
         setTimeout(function () { q('#login-user').focus(); }, 60);
       }
+      if (D.os && D.os.autoLogin) D.os.autoLogin();
       welcome.classList.add('fade');
       setTimeout(function () {
         welcome.classList.add('hidden');
@@ -1267,6 +1269,19 @@ window.DSH = window.DSH || {};
       if (!el) return;
       el.addEventListener('input', function () { errEl.classList.add('hidden'); el.classList.remove('shake'); });
     });
+
+    /* 受信任设备自动恢复登录：Live 系统重启后免输密码，失败则正常显示登录表单 */
+    os.autoLogin = function () {
+      if (!D.cloud || !D.cloud.tryAutoLogin) return Promise.resolve(null);
+      return D.cloud.tryAutoLogin().then(function (user) {
+        if (user && user.username) {
+          enterDesktop(user.username, true);
+          notify('自动登录', '已恢复账号 ' + user.username);
+          return user;
+        }
+        return null;
+      });
+    };
   }
 
   /* ---------------- Boot / Lock / Power / Recovery ---------------- */
