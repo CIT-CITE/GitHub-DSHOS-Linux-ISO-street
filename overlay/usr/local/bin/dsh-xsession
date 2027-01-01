@@ -54,6 +54,12 @@ while :; do
     --disable-infobars \
     --disable-session-crashed-bubble \
     --disable-features=Translate \
+    --disable-renderer-backgrounding \
+    --disable-background-timer-throttling \
+    --disable-backgrounding-occluded-windows \
+    --disable-smooth-scrolling \
+    --enable-unsafe-swiftshader \
+    --force-color-profile=srgb \
     --user-data-dir="$HOME/.config/dsh-chromium" \
     --app="$URL"
   rc=$?
