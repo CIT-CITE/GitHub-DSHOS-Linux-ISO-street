@@ -20,7 +20,7 @@ mkdir -p "$ROOTFS" "$ISO/live" "$ISO/isolinux" "$ISO/boot/grub" "$OUT"
 
 echo "==> [2/8] debootstrap 最小 Debian 12 基础系统"
 $SUDO debootstrap --arch=amd64 --variant=minbase \
-  --components=main,contrib,non-free-firmware \
+  --components=main,contrib,non-free,non-free-firmware \
   --include=ca-certificates,locales,linux-image-amd64 \
   bookworm "$ROOTFS" http://deb.debian.org/debian
 
@@ -35,8 +35,8 @@ $SUDO python3 "$ROOT/inject_bridge.py" "$ROOTFS/usr/share/dsh-os"
 
 echo "==> [4/8] 在 chroot 内安装桌面组件并配置开机自启"
 $SUDO tee "$ROOTFS/etc/apt/sources.list" >/dev/null <<'EOF'
-deb http://deb.debian.org/debian bookworm main contrib non-free-firmware
-deb http://security.debian.org/debian-security bookworm-security main contrib non-free-firmware
+deb http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
+deb http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
 EOF
 $SUDO cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 
