@@ -1103,17 +1103,32 @@ window.DSH = window.DSH || {};
 
     function setErr(msg) { errEl.textContent = msg || DEFAULT_ERR; errEl.classList.remove('hidden'); }
     function clearErr() { errEl.classList.add('hidden'); errEl.textContent = DEFAULT_ERR; }
+    /* Windows 11 风格的头部：头像 + 名称 + 副标题 */
+    var avEl = q('#login-avatar'), titleEl = q('#login-title'), subEl = q('#login-subtitle');
+    var PERSON_SVG = '<svg viewBox="0 0 48 48" width="84" height="84" aria-hidden="true"><circle cx="24" cy="17" r="9.5" fill="currentColor"/><path d="M8 41c1.6-9 8-13.4 16-13.4S38.4 32 40 41z" fill="currentColor"/></svg>';
+    function setAvatarPerson() { if (avEl) avEl.innerHTML = PERSON_SVG; }
+    function setAvatarInitial(name) {
+      if (!avEl) return;
+      var ch = (String(name || 'U').trim().charAt(0) || 'U').toUpperCase();
+      avEl.innerHTML = '<span class="win-initial">' + D.esc(ch) + '</span>';
+    }
+    function setHead(title, sub) {
+      if (titleEl) titleEl.textContent = title;
+      if (subEl) subEl.textContent = sub;
+    }
     function showStep(step) {
       [formUser, formPass, formReg].forEach(function (f) { if (f) f.classList.add('hidden'); });
-      if (step === 'user' && formUser) { formUser.classList.remove('hidden'); loginStep = 'user'; inUser.focus(); }
-      if (step === 'pass' && formPass) { formPass.classList.remove('hidden'); loginStep = 'pass'; inPass.focus(); }
-      if (step === 'reg' && formReg) { formReg.classList.remove('hidden'); loginStep = 'reg'; regUser.focus(); }
+      if (step === 'user' && formUser) { formUser.classList.remove('hidden'); loginStep = 'user'; setAvatarPerson(); setHead('dsh OS', '请输入账号名以继续'); inUser.focus(); }
+      if (step === 'pass' && formPass) { formPass.classList.remove('hidden'); loginStep = 'pass'; setAvatarInitial(pendingUser); setHead(pendingUser || 'dsh OS', '请输入密码'); inPass.focus(); }
+      if (step === 'reg' && formReg) { formReg.classList.remove('hidden'); loginStep = 'reg'; setAvatarPerson(); setHead('创建账号', '注册云端账号，资料将保存在服务器'); regUser.focus(); }
       clearErr();
     }
     function setBusy(btn, busy, text) {
       if (!btn) return;
       btn.disabled = !!busy;
-      btn.textContent = text;
+      /* Windows 箭头按钮只显示 → / 等待符号，其余按钮显示文字 */
+      if (btn.classList.contains('win-arrow')) { btn.textContent = busy ? '…' : '→'; }
+      else { btn.textContent = text; }
     }
     function offlineDemo(name, pass) {
       return String(name || '').toUpperCase() === LOGIN_USER && String(pass || '') === LOGIN_PASS;
@@ -1164,6 +1179,8 @@ window.DSH = window.DSH || {};
       formUser.classList.add('hidden');
       formPass.classList.remove('hidden');
       loginStep = 'pass';
+      setAvatarInitial(uname);
+      setHead(uname, '请输入密码');
       setTimeout(function () { inPass.focus(); }, 60);
     });
 
@@ -1230,6 +1247,12 @@ window.DSH = window.DSH || {};
       pendingUser = '';
       inUser.value = '';
       showStep('user');
+    });
+    /* 右下角电源按钮（Windows 风格） */
+    var gatePower = q('#gate-power');
+    if (gatePower) gatePower.addEventListener('click', function (e) {
+      e.stopPropagation();
+      shutdown();
     });
     var regBtn = q('#login-register');
     if (regBtn) regBtn.addEventListener('click', function () {
