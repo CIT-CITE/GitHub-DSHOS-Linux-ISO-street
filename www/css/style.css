@@ -777,3 +777,14 @@ body[data-theme="dark"] .hw-badge.error{color:#ff6961}
 .hw-badge.ok{background:rgba(48,209,88,.14)}
 .hw-detail{font-size:11.5px;color:var(--text-2);line-height:1.55}
 .hw-hint{margin-top:4px;font-size:11px;color:var(--text-3);line-height:1.55;padding-left:9px;border-left:2px solid var(--accent)}
+
+/* ================= 账号与云端（设置面板） ================= */
+.cl-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:4px 14px 14px}
+.cl-form-col{flex-direction:column;align-items:stretch}
+.cl-input{flex:1 1 170px;min-width:0;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--divider);background:var(--input-bg);color:var(--text);font-size:12.5px;font-family:var(--font);outline:none;transition:border-color .16s,box-shadow .16s}
+.cl-input::placeholder{color:var(--text-3)}
+.cl-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(10,132,255,.16)}
+.cl-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.cl-form-col .cl-btns{justify-content:flex-start}
+.set-row .cl-btns{flex:0 0 auto}
+.login-step .login-input + .login-label{margin-top:4px}

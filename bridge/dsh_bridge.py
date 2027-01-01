@@ -6,6 +6,7 @@ dsh OS Linux 本地桥接服务
 - 返回结构与 Electron 桌面端 native.js 完全一致，前端无需改动
 """
 import glob
+import gzip
 import html as html_lib
 import json
 import os
@@ -472,8 +473,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
         data = body if isinstance(body, bytes) else body.encode("utf-8")
+        gz = False
+        if (code == 200 and len(data) > 1024 and getattr(self, "command", "") == "GET"
+                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+                and any(t in ctype for t in ("text/", "javascript", "json", "svg"))):
+            data = gzip.compress(data, 6)
+            gz = True
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

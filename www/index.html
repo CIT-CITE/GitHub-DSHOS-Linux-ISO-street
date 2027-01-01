@@ -57,6 +57,19 @@
         <input class="login-input" id="login-pass" type="password" placeholder="输入密码" autocomplete="off" spellcheck="false">
         <button class="login-btn" type="submit">进入系统</button>
         <button class="login-back" type="button" id="login-back">返回上一步</button>
+        <button class="login-back" type="button" id="login-register">没有账号？注册新账号</button>
+      </form>
+
+      <!-- 步骤 3：注册（需要已配置云端数据后端） -->
+      <form class="login-step hidden" id="login-step-reg" autocomplete="off">
+        <label class="login-label" for="reg-user">账号名（2–24 位字母、数字、._-）</label>
+        <input class="login-input" id="reg-user" type="text" placeholder="设置账号名" autocomplete="off" spellcheck="false">
+        <label class="login-label" for="reg-pass">密码（至少 6 位）</label>
+        <input class="login-input" id="reg-pass" type="password" placeholder="设置密码" autocomplete="off">
+        <label class="login-label" for="reg-pass2">确认密码</label>
+        <input class="login-input" id="reg-pass2" type="password" placeholder="再输入一次密码" autocomplete="off">
+        <button class="login-btn" type="submit">注册并进入系统</button>
+        <button class="login-back" type="button" id="reg-back">返回登录</button>
       </form>
 
       <div class="login-error hidden" id="login-error">账号名或密码错误，请重新输入</div>
@@ -149,6 +162,7 @@
 
   <script src="js/recovery.js"></script>
   <script src="js/icons.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/apps.js"></script>
   <script src="js/os.js"></script>
 </body>

@@ -1001,6 +1001,7 @@ window.DSH = window.DSH || {};
         '<div class="side-row" data-cat="bluetooth">' + D.icon('bluetooth') + '蓝牙</div>' +
         '<div class="side-row" data-cat="storage">' + D.icon('drive') + '存储</div>' +
         '<div class="side-row" data-cat="hardware">' + D.icon('display') + '硬件自检</div>' +
+        '<div class="side-row" data-cat="cloud">' + D.icon('cloud') + '账号与云端</div>' +
         '<div class="side-row" data-cat="general">' + D.icon('gear') + '通用</div>' +
         '<div class="side-group">系统</div>' +
         '<div class="side-row" data-cat="about">' + D.icon('info') + '关于本机</div>' +
@@ -1016,6 +1017,7 @@ window.DSH = window.DSH || {};
       var hwState = { items: [], summary: '', loading: false, error: '' };
       var persistState = { data: null, loading: false, error: '' };
       var wpBusy = false;
+      var cloudLogin = { msg: '', busy: false };
       function ncall(method) {
         if (!nativeBridge) return Promise.resolve({ ok: false, error: 'not-desktop' });
         var args = Array.prototype.slice.call(arguments, 1);
@@ -1051,7 +1053,7 @@ window.DSH = window.DSH || {};
             var on = !s.customWallpaper && !s.customWallpaperId && s.wallpaper === i;
             return '<div class="wp-pick ' + (on ? 'on' : '') + '" data-wp="' + i + '"><div class="wp' + i + '"></div><span>' + ['日落橙', '星云蓝', '暮光粉', '深夜蓝'][i] + '</span></div>';
           }).join('') + '</div>' +
-          '<div class="wp-local"><div class="wp-local-head"><div><div class="sr-t">我的图片</div><div class="sr-d">从本机添加 JPG / PNG / WebP 图片，自动压缩并保存在本机（离线可用）</div></div>' +
+          '<div class="wp-local"><div class="wp-local-head"><div><div class="sr-t">我的图片</div><div class="sr-d">从本机添加 JPG / PNG / WebP 图片，自动压缩并保存在本机；登录云端账号后会同步到宿主机</div></div>' +
           '<button class="btn primary" data-act="addfile">' + D.icon('plus') + ' 添加图片</button></div>' +
           '<div class="wp-user-grid">' + (user.length ? user.map(function (r) {
             var on2 = s.customWallpaperId === r.id;
@@ -1163,6 +1165,40 @@ window.DSH = window.DSH || {};
                   '</div></div>';
               }).join('') + '</div>' : '') +
             (hwState.error ? '<div class="nw-err">' + esc(hwState.error) + '</div>' : '');
+        }
+        if (cat === 'cloud') {
+          var cs = (D.cloud && D.cloud.state) ? D.cloud.state() : { effectiveBase: '', baseUrl: '', token: '', username: '', autoSync: true, lastSync: 0 };
+          var acc = null; try { acc = D.store('account'); } catch (eAcc) { acc = null; }
+          var localName = (acc && acc.username) || '';
+          var statusBadge = cs.token ? '<span class="hw-badge ok">已连接云端</span>'
+            : (cs.effectiveBase ? '<span class="hw-badge warn">未登录云端</span>' : '<span class="hw-badge warn">离线本机</span>');
+          var html = '<h2>账号与云端</h2><div class="set-sub">账号、系统设置与「我的图片」壁纸保存在宿主机数据后端，换设备登录同一账号即可恢复</div>' +
+            '<div class="set-card">' +
+            '<div class="set-row"><div><div class="sr-t">数据后端地址</div><div class="sr-d">' +
+            (cs.effectiveBase ? esc(cs.effectiveBase) + (cs.baseUrl ? '' : '（当前页面默认）') : '未配置，当前为离线本机模式') +
+            '</div></div>' + statusBadge + '</div>' +
+            '<div class="cl-form"><input class="cl-input" data-cl="base" type="text" spellcheck="false" placeholder="例如 https://innothing-alt.serveousercontent.com/api/dsh" value="' + esc(cs.baseUrl || '') + '">' +
+            '<button class="btn" data-cl="savebase">保存地址</button></div>' +
+            '</div>';
+          if (cs.token) {
+            html += '<div class="set-card">' +
+              '<div class="set-row"><div><div class="sr-t">云端账号</div><div class="sr-d">' + esc(cs.username) + ' · 已登录' + (cs.username.toUpperCase() === 'CIT-DSHOS' ? '（演示账号）' : '') + '</div></div><span class="hw-badge ok">已连接</span></div>' +
+              '<div class="set-row"><div><div class="sr-t">上次同步</div><div class="sr-d">' + (cs.lastSync ? esc(new Date(cs.lastSync).toLocaleString()) : '尚未同步') + '</div></div></div>' +
+              '<div class="set-row"><div><div class="sr-t">自动同步</div><div class="sr-d">设置或壁纸变化后约 3 秒自动上传到云端</div></div><div class="switch ' + (cs.autoSync ? 'on' : '') + '" data-cl="autosync"></div></div>' +
+              '<div class="set-row"><div><div class="sr-t">立即同步</div><div class="sr-d">上传本机设置与壁纸，或从云端恢复（恢复时保留本机已有图片）</div></div><div class="cl-btns"><button class="btn primary" data-cl="push">' + D.icon('cloud') + ' 上传到云端</button><button class="btn" data-cl="pull">' + D.icon('download') + ' 从云端恢复</button></div></div>' +
+              '<div class="set-row"><div><div class="sr-t">退出云端账号</div><div class="sr-d">仅清除云端登录令牌，本机数据与桌面保持不变</div></div><button class="btn" data-cl="logout">退出云端</button></div>' +
+              '</div>';
+          } else {
+            html += '<div class="set-card">' +
+              '<div class="set-row"><div><div class="sr-t">本机账号</div><div class="sr-d">' + (localName ? '离线/演示账号 ' + esc(localName) : '尚未登录账号') + ' · 设置与壁纸只保存在本机浏览器中，清除浏览器数据或重启 Live 系统后会丢失</div></div><span class="hw-badge warn">未连接云端</span></div>' +
+              '<div class="cl-form cl-form-col"><input class="cl-input" data-cl="user" type="text" spellcheck="false" placeholder="云端账号名（登录或注册）" value="' + esc(localName && localName.toUpperCase() !== 'CIT-DSHOS' ? localName : '') + '">' +
+              '<input class="cl-input" data-cl="pass" type="password" placeholder="密码（至少 6 位）">' +
+              '<div class="cl-btns"><button class="btn primary" data-cl="login">登录云端</button><button class="btn" data-cl="register">注册新账号并绑定</button></div></div>' +
+              '</div>';
+          }
+          html += (cloudLogin.msg ? '<div class="nw-err">' + esc(cloudLogin.msg) + '</div>' : '') +
+            '<div class="set-card"><div class="set-row"><div><div class="sr-t">数据存在哪里</div><div class="sr-d">宿主机上的 SQLite 数据库与壁纸文件（dsh-cloud-data 目录）；密码只保存 PBKDF2 加盐哈希，不保存明文。壁纸与设置按账号隔离。</div></div></div></div>';
+          return html;
         }
         if (cat === 'general') return '<h2>通用</h2><div class="set-sub">系统行为、启动选项与恢复</div>' +
           '<div class="set-card">' +
@@ -1363,6 +1399,82 @@ window.DSH = window.DSH || {};
         if (hwBtn) { loadHardware(); return; }
         var pBtn = e.target.closest('[data-persist]');
         if (pBtn) { loadPersistence(); return; }
+        var clBtn = e.target.closest('button[data-cl], .switch[data-cl]');
+        if (clBtn) {
+          var cla = clBtn.dataset.cl;
+          var csNow = (D.cloud && D.cloud.state) ? D.cloud.state() : {};
+          var clDone = function (msg) {
+            cloudLogin.busy = false;
+            cloudLogin.msg = msg || '';
+            if (activeCat === 'cloud') show('cloud');
+          };
+          if (!D.cloud) { clDone('云端模块未加载'); return; }
+          if (cla === 'savebase') {
+            var inpBase = q('[data-cl="base"]', main);
+            try {
+              var eff = D.cloud.setBaseUrl(inpBase ? inpBase.value : '');
+              clDone(eff ? '云端地址已保存：' + eff : '已清空自定义地址，使用当前页面默认配置');
+            } catch (errB) { clDone(errB && errB.message ? errB.message : String(errB)); }
+            return;
+          }
+          if (cla === 'autosync') {
+            D.cloud.setAutoSync(!csNow.autoSync);
+            cloudLogin.msg = !csNow.autoSync ? '已开启自动同步' : '已关闭自动同步';
+            if (activeCat === 'cloud') show('cloud');
+            return;
+          }
+          if (cla === 'login' || cla === 'register') {
+            var uEl = q('[data-cl="user"]', main), pEl = q('[data-cl="pass"]', main);
+            var cu = uEl ? uEl.value.trim() : '', cp = pEl ? pEl.value : '';
+            if (!D.cloud.configured()) { clDone('请先填写并保存数据后端地址'); return; }
+            if (!cu || !cp) { clDone('请输入云端账号名和密码'); return; }
+            cloudLogin.msg = cla === 'login' ? '正在登录云端…' : '正在注册云端账号…';
+            if (activeCat === 'cloud') show('cloud');
+            var pr = cla === 'login' ? D.cloud.login(cu, cp) : D.cloud.register(cu, cp);
+            pr.then(function (res) {
+              var nm = (res && res.user && res.user.username) || cu;
+              try { D.store('account', { username: nm, cloud: true }); } catch (e1) { }
+              cloudLogin.msg = '云端账号 ' + nm + ' 已连接，正在同步…';
+              if (activeCat === 'cloud') show('cloud');
+              return D.cloud.syncAfterLogin().then(function (s) {
+                var txt = s && s.mode === 'pull' ? '已从云端恢复数据' : '已把本机数据初始化到云端';
+                clDone('云端账号 ' + nm + ' 已连接：' + txt);
+                if (D.os && D.os.notify) D.os.notify('云端账号', nm + ' · ' + txt);
+              });
+            }).catch(function (err) { clDone((err && err.message) || '操作失败'); });
+            return;
+          }
+          if (cla === 'push') {
+            cloudLogin.msg = '正在上传到云端…';
+            if (activeCat === 'cloud') show('cloud');
+            D.cloud.push().then(function (s) {
+              clDone('上传完成：设置已上传' + (s && s.wallpapersUploaded ? '，新上传 ' + s.wallpapersUploaded + ' 张壁纸' : ''));
+            }).catch(function (err) { clDone((err && err.message) || '上传失败'); });
+            return;
+          }
+          if (cla === 'pull') {
+            cloudLogin.msg = '正在从云端恢复…';
+            if (activeCat === 'cloud') show('cloud');
+            D.cloud.pull().then(function (s) {
+              var bits = [];
+              if (s && s.stateApplied) bits.push('已恢复设置');
+              if (s && s.wallpapersAdded) bits.push('恢复 ' + s.wallpapersAdded + ' 张壁纸');
+              clDone('恢复完成' + (bits.length ? '：' + bits.join('、') : '：云端没有可恢复的新数据'));
+            }).catch(function (err) { clDone((err && err.message) || '恢复失败'); });
+            return;
+          }
+          if (cla === 'logout') {
+            var oldName = csNow.username || '';
+            D.cloud.logout().then(function () {
+              try { D.store('account', oldName ? { username: oldName, offline: true } : null); } catch (e2) { }
+              clDone('已退出云端账号，本机数据保留');
+            }).catch(function () {
+              try { D.store('account', oldName ? { username: oldName, offline: true } : null); } catch (e3) { }
+              clDone('已退出云端账号，本机数据保留');
+            });
+            return;
+          }
+        }
         var sw = e.target.closest('[data-sw]');
         if (sw) { var k = sw.dataset.sw; s[k] = !s[k]; sw.classList.toggle('on', s[k]); D.os.save(); D.os.applySettings(); return; }
         var act = e.target.closest('[data-act]');

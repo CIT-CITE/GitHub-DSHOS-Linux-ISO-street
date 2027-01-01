@@ -34,7 +34,10 @@ window.DSH = window.DSH || {};
   };
   D.os = os;
 
-  function save() { D.store('state', state); }
+  function save() {
+    D.store('state', state);
+    if (D.cloud && D.cloud.schedulePush) { try { D.cloud.schedulePush(); } catch (e) { } }
+  }
 
   /* ---------------- 自定义壁纸图库（IndexedDB，离线保存本机图片） ---------------- */
   var WP_DB = 'dsh-wallpapers', WP_STORE = 'images';
@@ -163,6 +166,27 @@ window.DSH = window.DSH || {};
     if (!silent) toast('墙纸', '已把「' + rec.name + '」设为桌面背景', 'wallpaper');
     return true;
   }
+  function importWallpaperRecord(rec) {
+    if (!rec || !rec.id || !rec.data) return Promise.reject(new Error('壁纸数据无效'));
+    var exist = false;
+    for (var i = 0; i < wallList.length; i++) if (wallList[i].id === rec.id) { exist = true; break; }
+    var clean = {
+      id: String(rec.id).slice(0, 48),
+      name: String(rec.name || '我的图片').slice(0, 60),
+      data: rec.data,
+      width: +rec.width || 0, height: +rec.height || 0,
+      created: +rec.created || Date.now()
+    };
+    return idbPut(clean).then(function () {
+      if (!exist) {
+        wallList.unshift(clean);
+        wallList.sort(function (a, b) { return (b.created || 0) - (a.created || 0); });
+      }
+      syncActiveWallpaper();
+      applySettings();
+      return clean;
+    });
+  }
   function removeWallpaperImage(id) {
     return idbDelete(id).then(function () {
       wallList = wallList.filter(function (r) { return r.id !== id; });
@@ -170,6 +194,7 @@ window.DSH = window.DSH || {};
         state.customWallpaperId = null; wallActive = null;
         save(); applySettings();
       }
+      if (D.cloud && D.cloud.removeWallpaper) { try { D.cloud.removeWallpaper(id); } catch (e) { } }
       toast('墙纸', '已从我的图片中移除', 'trash');
       return true;
     }).catch(function (e) {
@@ -183,6 +208,7 @@ window.DSH = window.DSH || {};
     ready: function () { return !!wallList; },
     refresh: loadWallpapers,
     addFile: addWallpaperFile,
+    importRecord: importWallpaperRecord,
     remove: removeWallpaperImage,
     setActive: setWallpaperImage,
     compress: compressWallpaper
@@ -1054,9 +1080,13 @@ window.DSH = window.DSH || {};
   function initLogin() {
     var gate = q('#login-gate');
     if (!gate) return;
-    var formUser = q('#login-step-user'), formPass = q('#login-step-pass');
+    var formUser = q('#login-step-user'), formPass = q('#login-step-pass'), formReg = q('#login-step-reg');
     var inUser = q('#login-user'), inPass = q('#login-pass');
+    var regUser = q('#reg-user'), regPass = q('#reg-pass'), regPass2 = q('#reg-pass2');
     var errEl = q('#login-error');
+    var DEFAULT_ERR = '账号名或密码错误，请重新输入';
+    var USER_RE = /^[A-Za-z0-9_.-]{2,24}$/;
+    var pendingUser = '';
 
     // 登录框默认已显示（在开机动画之下），这里立即注入 logo 并聚焦，杜绝空窗。
     D.setHTML(q('#login-logo'), D.logo('#f5f5f7'));
@@ -1071,48 +1101,149 @@ window.DSH = window.DSH || {};
       setTimeout(function () { inUser.focus(); }, 60);
     }
 
+    function setErr(msg) { errEl.textContent = msg || DEFAULT_ERR; errEl.classList.remove('hidden'); }
+    function clearErr() { errEl.classList.add('hidden'); errEl.textContent = DEFAULT_ERR; }
+    function showStep(step) {
+      [formUser, formPass, formReg].forEach(function (f) { if (f) f.classList.add('hidden'); });
+      if (step === 'user' && formUser) { formUser.classList.remove('hidden'); loginStep = 'user'; inUser.focus(); }
+      if (step === 'pass' && formPass) { formPass.classList.remove('hidden'); loginStep = 'pass'; inPass.focus(); }
+      if (step === 'reg' && formReg) { formReg.classList.remove('hidden'); loginStep = 'reg'; regUser.focus(); }
+      clearErr();
+    }
+    function setBusy(btn, busy, text) {
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.textContent = text;
+    }
+    function offlineDemo(name, pass) {
+      return String(name || '').toUpperCase() === LOGIN_USER && String(pass || '') === LOGIN_PASS;
+    }
+    function enterDesktop(uname, viaCloud) {
+      clearErr();
+      if (!viaCloud) {
+        try { D.store('account', { username: uname || LOGIN_USER, offline: true }); } catch (e1) { }
+      }
+      try { D.store('loggedIn', true); D.store('welcomed', true); } catch (e2) { }
+      gate.classList.add('fade');
+      setTimeout(function () {
+        gate.classList.add('hidden');
+        gate.classList.remove('fade');
+        loginStep = 'done';
+        notify('登录成功', '欢迎回来，' + (uname || 'CIT'));
+      }, 500);
+      if (viaCloud && D.cloud) {
+        D.cloud.syncAfterLogin().then(function (s) {
+          if (!s) return;
+          if (s.mode === 'pull') {
+            var bits = [];
+            if (s.stateApplied) bits.push('设置已恢复');
+            if (s.wallpapersAdded) bits.push('恢复 ' + s.wallpapersAdded + ' 张壁纸');
+            toast('云端同步', '已从云端恢复' + (bits.length ? '：' + bits.join('、') : ''), 'cloud');
+          } else {
+            var b2 = [];
+            if (s.statePushed) b2.push('设置已上传');
+            if (s.wallpapersUploaded) b2.push('上传 ' + s.wallpapersUploaded + ' 张壁纸');
+            toast('云端同步', '已初始化云端数据' + (b2.length ? '：' + b2.join('、') : ''), 'cloud');
+          }
+        }).catch(function (err2) {
+          toast('云端同步', '同步失败：' + (err2 && err2.message ? err2.message : err2), 'cloud');
+        });
+      }
+    }
+
     formUser.addEventListener('submit', function (e) {
       e.preventDefault();
-      if ((inUser.value || '').trim().toUpperCase() === LOGIN_USER) {
-        errEl.classList.add('hidden');
-        loginStep = 'pass';
-        formUser.classList.add('hidden');
-        formPass.classList.remove('hidden');
-        setTimeout(function () { inPass.focus(); }, 60);
-      } else {
+      var uname = (inUser.value || '').trim();
+      if (!USER_RE.test(uname)) {
+        setErr('账号名需为 2–24 位字母、数字、下划线、点或连字符');
         loginFail(inUser);
+        return;
       }
+      pendingUser = uname;
+      clearErr();
+      formUser.classList.add('hidden');
+      formPass.classList.remove('hidden');
+      loginStep = 'pass';
+      setTimeout(function () { inPass.focus(); }, 60);
     });
 
     formPass.addEventListener('submit', function (e) {
       e.preventDefault();
-      if ((inPass.value || '').trim() === LOGIN_PASS) {
-        errEl.classList.add('hidden');
-        try { D.store('loggedIn', true); D.store('welcomed', true); } catch (e2) { }
-        gate.classList.add('fade');
-        setTimeout(function () {
-          gate.classList.add('hidden');
-          gate.classList.remove('fade');
-          loginStep = 'done';
-          notify('登录成功', '欢迎回来，CIT');
-        }, 500);
+      var uname = pendingUser, pass = (inPass.value || '').trim();
+      var btn = formPass.querySelector('.login-btn');
+      if (!pass) { setErr('请输入密码'); loginFail(inPass); return; }
+      if (D.cloud && D.cloud.configured()) {
+        setBusy(btn, true, '登录中…');
+        D.cloud.login(uname, pass).then(function (res) {
+          setBusy(btn, false, '进入系统');
+          enterDesktop((res.user && res.user.username) || uname, true);
+        }).catch(function (err) {
+          setBusy(btn, false, '进入系统');
+          if (err && err.network) {
+            if (offlineDemo(uname, pass)) { enterDesktop(uname.toUpperCase(), false); return; }
+            setErr('无法连接云端服务；离线模式仅支持演示账号 CIT-DSHOS / 674213');
+            loginFail(inPass);
+            return;
+          }
+          if (offlineDemo(uname, pass)) { enterDesktop(LOGIN_USER, false); return; }
+          setErr(((err && err.message) || '账号或密码错误') + '，请重新输入');
+          loginFail(inPass);
+        });
       } else {
-        loginFail(inPass);
+        if (offlineDemo(uname, pass)) {
+          enterDesktop(LOGIN_USER, false);
+        } else {
+          setErr('当前离线（未配置云端后端），仅支持演示账号 CIT-DSHOS / 674213');
+          loginFail(inPass);
+        }
       }
     });
 
+    if (formReg) {
+      formReg.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var uname = (regUser.value || '').trim(), p1 = regPass.value || '', p2 = regPass2.value || '';
+        if (!D.cloud || !D.cloud.configured()) {
+          setErr('未配置云端数据后端，暂时无法注册；可用演示账号离线进入');
+          return;
+        }
+        if (!USER_RE.test(uname)) { setErr('账号名需为 2–24 位字母、数字、下划线、点或连字符'); loginFail(regUser); return; }
+        if (p1.length < 6) { setErr('密码至少需要 6 位'); loginFail(regPass); return; }
+        if (p1 !== p2) { setErr('两次输入的密码不一致'); loginFail(regPass2); return; }
+        var btn = formReg.querySelector('.login-btn');
+        setBusy(btn, true, '注册中…');
+        D.cloud.register(uname, p1).then(function (res) {
+          setBusy(btn, false, '注册并进入系统');
+          enterDesktop((res.user && res.user.username) || uname, true);
+        }).catch(function (err) {
+          setBusy(btn, false, '注册并进入系统');
+          setErr((err && err.message) || '注册失败，请稍后再试');
+          loginFail(regPass2);
+        });
+      });
+      q('#reg-back').addEventListener('click', function () {
+        if (pendingUser) showStep('pass'); else showStep('user');
+      });
+    }
+
     q('#login-back').addEventListener('click', function () {
-      errEl.classList.add('hidden');
-      loginStep = 'user';
-      formPass.classList.add('hidden');
-      formUser.classList.remove('hidden');
+      pendingUser = '';
       inUser.value = '';
-      setTimeout(function () { inUser.focus(); }, 60);
+      showStep('user');
+    });
+    var regBtn = q('#login-register');
+    if (regBtn) regBtn.addEventListener('click', function () {
+      showStep('reg');
+      regUser.value = pendingUser || '';
+      regPass.value = ''; regPass2.value = '';
+      regUser.focus();
     });
 
     // 输入时隐藏错误提示
-    inUser.addEventListener('input', function () { errEl.classList.add('hidden'); inUser.classList.remove('shake'); });
-    inPass.addEventListener('input', function () { errEl.classList.add('hidden'); inPass.classList.remove('shake'); });
+    [inUser, inPass, regUser, regPass, regPass2].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener('input', function () { errEl.classList.add('hidden'); el.classList.remove('shake'); });
+    });
   }
 
   /* ---------------- Boot / Lock / Power / Recovery ---------------- */
@@ -1123,7 +1254,8 @@ window.DSH = window.DSH || {};
     hideDropdown(); hideSpotlight(); hideLaunchpad();
     q('#control').classList.add('hidden'); q('#notification').classList.add('hidden');
     q('#lockscreen').classList.add('hidden');
-    try { D.store('loggedIn', false); } catch (e) { }
+    try { D.store('loggedIn', false); D.store('account', null); } catch (e) { }
+    if (D.cloud && D.cloud.logout) { try { D.cloud.logout(); } catch (e) { } }
     loginStep = 'user';
     var gate = q('#login-gate');
     if (!gate) { location.reload(); return; }
@@ -1238,6 +1370,13 @@ window.DSH = window.DSH || {};
     initLogin();
     initWelcome();
     boot();
+    /* 虚拟机内自动探测宿主机云端后端；连接成功后更新登录页提示 */
+    if (D.cloud && D.cloud.pickServer) {
+      D.cloud.pickServer().then(function (u) {
+        var foot = q('.login-foot');
+        if (u && foot) foot.textContent = 'DSH OS | 云端账号已连接，请用注册账号登录';
+      });
+    }
     tickClock();
     setInterval(tickClock, 1000);
 
