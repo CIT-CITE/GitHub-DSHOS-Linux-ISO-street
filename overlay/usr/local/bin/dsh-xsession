@@ -22,6 +22,31 @@ fix_chromium_state() {
     sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$UD/Default/Preferences" 2>/dev/null || true
   fi
   rm -f "$UD/SingletonLock" "$UD/SingletonCookie" "$UD/SingletonSocket" 2>/dev/null || true
+  # 新版 Chromium 命令行 flag 无法稳定关闭翻译气泡，直接写 Preferences
+  python3 - "$UD/Default/Preferences" <<'PY' 2>/dev/null || true
+import json, os, sys
+p = sys.argv[1]
+try:
+    with open(p, encoding='utf-8') as f:
+        d = json.load(f)
+except Exception:
+    d = {}
+if not isinstance(d, dict):
+    d = {}
+tr = d.get('translate') if isinstance(d.get('translate'), dict) else {}
+tr['enabled'] = False
+tr['blocked_languages'] = ['zh-CN', 'zh', 'en', 'en-US']
+d['translate'] = tr
+intl = d.get('intl') if isinstance(d.get('intl'), dict) else {}
+intl['accept_languages'] = 'zh-CN,zh'
+d['intl'] = intl
+try:
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as f:
+        json.dump(d, f, ensure_ascii=False)
+except Exception:
+    pass
+PY
 }
 
 openbox &
@@ -51,7 +76,7 @@ while :; do
     --noerrdialogs \
     --disable-infobars \
     --disable-session-crashed-bubble \
-    --disable-features=Translate,TranslateUI \
+    --disable-features=Translate,TranslateUI,TranslateBubble \
     --disable-translate \
     --lang=zh-CN \
     --disable-renderer-backgrounding \
