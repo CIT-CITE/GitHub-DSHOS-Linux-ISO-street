@@ -62,12 +62,20 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
   systemd-sysv live-boot network-manager bluez python3 \
   xserver-xorg-core xserver-xorg-video-all xserver-xorg-input-all xinit xauth openbox chromium \
-  virtualbox-guest-x11 virtualbox-guest-utils libgl1-mesa-dri mesa-utils \
+  virtualbox-guest-additions-iso build-essential linux-headers-amd64 dkms libgl1-mesa-dri mesa-utils \
   fonts-liberation fonts-wqy-zenhei pulseaudio pulseaudio-utils alsa-utils \
   firmware-linux-nonfree firmware-iwlwifi firmware-realtek amd64-microcode intel-microcode \
   x11-xserver-utils unclutter xdg-utils sudo dbus polkitd procps iproute2 wget \
   wireless-tools wpasupplicant isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin
 rm -f /usr/sbin/policy-rc.d
+# Debian 12 仅提供 virtualbox-guest-additions-iso，挂载后在 chroot 内编译安装 Guest Additions
+if [ -f /usr/share/virtualbox/VBoxGuestAdditions.iso ]; then
+  mkdir -p /tmp/vboxga
+  mount -o loop,ro /usr/share/virtualbox/VBoxGuestAdditions.iso /tmp/vboxga
+  sh /tmp/vboxga/VBoxLinuxAdditions.run --noprogress || true
+  umount /tmp/vboxga || true
+  rm -rf /tmp/vboxga
+fi
 if [ -n "${DSH_ROOT_PASSWORD:-}" ]; then
   echo "root:$DSH_ROOT_PASSWORD" | chpasswd
 fi
@@ -78,7 +86,10 @@ fi
 echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
 echo "zh_CN.UTF-8 UTF-8" >> /etc/locale.gen
 locale-gen en_US.UTF-8 zh_CN.UTF-8
-systemctl enable NetworkManager bluetooth dsh-bridge vboxservice getty@tty1
+systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
+if [ -f /lib/systemd/system/vboxservice.service ] || [ -f /etc/systemd/system/vboxservice.service ]; then
+  systemctl enable vboxservice
+fi
 printf 'vboxguest\nvboxsf\nvboxvideo\n' >> /etc/initramfs-tools/modules
 update-initramfs -u -k all
 '
