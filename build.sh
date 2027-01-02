@@ -86,6 +86,9 @@ fi
 echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
 echo "zh_CN.UTF-8 UTF-8" >> /etc/locale.gen
 locale-gen en_US.UTF-8 zh_CN.UTF-8
+# 虚拟机 RTC 为 UTC，系统时区设为北京时间，避免界面时钟慢 8 小时
+ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+echo "Asia/Shanghai" > /etc/timezone
 systemctl enable NetworkManager bluetooth dsh-bridge getty@tty1
 if [ -f /lib/systemd/system/vboxservice.service ] || [ -f /etc/systemd/system/vboxservice.service ]; then
   systemctl enable vboxservice

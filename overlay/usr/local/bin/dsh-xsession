@@ -1,5 +1,6 @@
 #!/bin/sh
 # dsh OS 全屏 kiosk 会话：崩溃自愈 + 恢复界面联动
+export TZ=Asia/Shanghai
 i=0
 while [ "$i" -lt 60 ]; do
   if wget -q -O /dev/null http://127.0.0.1:8765/ 2>/dev/null; then break; fi
