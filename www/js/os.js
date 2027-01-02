@@ -559,17 +559,44 @@ window.DSH = window.DSH || {};
       if (id === 'launchpad') showLaunchpad();
       else open(id);
     });
+    /* Dock 放大效果：缓存图标中心坐标避免每帧 getBoundingClientRect 强制回流；
+       rAF 合并高频 pointermove；跳过微小变化，显著降低软件渲染下的延迟 */
+    var dockItems = [], dockCenters = [], dockRaf = 0, dockX = 0, dockLast = {};
+    function cacheDockLayout() {
+      dockItems = qa('.dock-item', dock);
+      dockCenters = dockItems.map(function (it) {
+        var r = it.getBoundingClientRect();
+        return r.left + r.width / 2;
+      });
+      dockLast = {};
+    }
+    function applyDockMagnify(x) {
+      dockRaf = 0;
+      for (var i = 0; i < dockItems.length; i++) {
+        var it = dockItems[i];
+        var dist = Math.abs(x - dockCenters[i]);
+        var scale = 1 + 0.62 * Math.max(0, 1 - dist / 130);
+        if (scale < 1.004) scale = 1;
+        var prev = dockLast[i] === undefined ? 0 : dockLast[i];
+        if (Math.abs(prev - scale) < 0.004) continue;
+        dockLast[i] = scale;
+        it.style.transform = scale === 1 ? '' :
+          'scale(' + scale.toFixed(3) + ') translateY(' + (-(scale - 1) * 18).toFixed(1) + 'px)';
+      }
+    }
+    dock.addEventListener('pointerenter', function () {
+      if (state.magnify) cacheDockLayout();
+    });
     dock.addEventListener('pointermove', function (e) {
       if (!state.magnify) return;
-      qa('.dock-item', dock).forEach(function (it) {
-        var r = it.getBoundingClientRect(), c = r.left + r.width / 2;
-        var dist = Math.abs(e.clientX - c);
-        var scale = 1 + 0.62 * Math.max(0, 1 - dist / 130);
-        it.style.transform = 'scale(' + scale.toFixed(3) + ') translateY(' + (-(scale - 1) * 18).toFixed(1) + 'px)';
-      });
+      if (!dockItems.length || !dockItems[0].isConnected) cacheDockLayout();
+      dockX = e.clientX;
+      if (!dockRaf) dockRaf = requestAnimationFrame(function () { applyDockMagnify(dockX); });
     });
     dock.addEventListener('pointerleave', function () {
-      qa('.dock-item', dock).forEach(function (it) { it.style.transform = ''; });
+      if (dockRaf) { cancelAnimationFrame(dockRaf); dockRaf = 0; }
+      dockLast = {};
+      dockItems.forEach(function (it) { it.style.transform = ''; });
     });
     dock.addEventListener('contextmenu', function (e) {
       var it = e.target.closest('[data-app]'); if (!it) return;
