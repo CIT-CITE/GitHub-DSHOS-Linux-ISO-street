@@ -237,12 +237,11 @@ body[data-theme="dark"] .widget{background:rgba(20,20,28,.42)}
   min-width:300px;min-height:180px;border-radius:var(--radius);overflow:hidden;
   background:var(--win-bg);backdrop-filter:var(--blur-light);-webkit-backdrop-filter:var(--blur-light);
   border:1px solid var(--glass-border);box-shadow:var(--shadow-win);
-  transition:box-shadow .18s ease;
 }
 .window.inactive{box-shadow:var(--shadow-win-inactive)}
 .window.inactive .titlebar{opacity:.82}
-.window.animating{transition:transform .32s cubic-bezier(.25,.9,.3,1),opacity .28s ease,left .3s ease,top .3s ease,width .3s ease,height .3s ease}
-.window.opening{animation:winOpen .26s cubic-bezier(.2,.9,.3,1)}
+.window.animating{transition:transform .32s cubic-bezier(.25,.9,.3,1),opacity .28s ease,left .3s ease,top .3s ease,width .3s ease,height .3s ease;will-change:transform,opacity}
+.window.opening{animation:winOpen .26s cubic-bezier(.2,.9,.3,1);will-change:transform,opacity}
 .window.is-max{border-radius:0;box-shadow:none}
 .window.is-max .titlebar{border-radius:0}
 @keyframes winOpen{from{opacity:0;transform:scale(.92) translateY(10px)}to{opacity:1;transform:none}}

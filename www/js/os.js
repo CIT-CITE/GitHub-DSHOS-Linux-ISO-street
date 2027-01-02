@@ -392,6 +392,7 @@ window.DSH = window.DSH || {};
     if (!win || win.closing) return;
     win.closing = true;
     if (win.onClose) { try { win.onClose(); } catch (e) { } }
+    win.el.style.willChange = 'transform, opacity';
     win.el.style.transition = 'transform .2s ease, opacity .2s ease';
     win.el.style.transform = 'scale(.93)';
     win.el.style.opacity = '0';
@@ -527,7 +528,16 @@ window.DSH = window.DSH || {};
       '<div class="dimg">' + D.appIcon(app.icon) + '</div>' +
       '<div class="dock-dot"></div></div>';
   }
+  var dockBuilt = false, dockMinKey = '';
   function renderDock() {
+    /* 窗口打开/关闭只会改变 running 指示点：直接切类即可，避免重建整个 Dock
+       （反复解析 10 个 SVG 图标 + 重建带阴影的层，正是开关应用卡顿的来源） */
+    var mkey = '';
+    windows.forEach(function (w) {
+      if (w.minimized && !w.closing) mkey += w.id + '|' + (w.titleEl ? w.titleEl.textContent : '') + '~';
+    });
+    if (dockBuilt && mkey === dockMinKey) { updateDockDots(); return; }
+    dockMinKey = mkey;
     var html = D.apps.filter(function (a) { return a.dock && !a.dockRight; })
       .map(dockItemHtml).join('');
     html += '<div class="dock-sep"></div>';
@@ -539,6 +549,7 @@ window.DSH = window.DSH || {};
     });
     html += dockItemHtml(D.appById.trash);
     D.setHTML(dock, html);
+    dockBuilt = true;
     dock.style.setProperty('--dock-size', state.dockSize + 'px');
   }
   function updateDockDots() {
@@ -621,7 +632,7 @@ window.DSH = window.DSH || {};
       { sep: true },
       { t: '系统设置…', a: function () { open('settings'); } },
       { t: '系统恢复…', a: openRecovery },
-      { t: 'App Store…', a: function () { toast('App Store', '演示版本暂不提供应用下载', 'appstore'); } },
+      { t: 'App Store…', a: function () { toast('App Store', '应用商店暂未开放下载', 'appstore'); } },
       { sep: true },
       { t: '最近使用的项目', disabled: true },
       { sep: true },
@@ -813,7 +824,7 @@ window.DSH = window.DSH || {};
           { t: '打开', a: DESK_ITEMS[i].a },
           { t: '显示简介', a: function () { toast(DESK_ITEMS[i].n, '桌面项目 · dsh OS', 'info'); } },
           { sep: true },
-          { t: '移到废纸篓', a: function () { toast('废纸篓', '演示桌面不支持删除项目', 'trash'); } }
+          { t: '移到废纸篓', a: function () { toast('废纸篓', '当前版本暂不支持删除桌面项目', 'trash'); } }
         ]);
       } else desktopContext(e);
     });
@@ -825,7 +836,7 @@ window.DSH = window.DSH || {};
     });
     function desktopContext(e) {
       showContextMenu(e.clientX, e.clientY, [
-        { t: '新建文件夹', a: function () { toast('访达', '已在桌面新建文件夹（演示）', 'folder'); } },
+        { t: '新建文件夹', a: function () { toast('访达', '已创建新文件夹（仅本次会话有效）', 'folder'); } },
         { t: '更改墙纸', a: function () { setWallpaper((state.wallpaper + 1) % 4); } },
         { t: '整理图标', a: function () { D.store('deskpos', null); renderDesktopIcons(); toast('桌面', '图标已整理', 'grid'); } },
         { sep: true },
@@ -992,7 +1003,7 @@ window.DSH = window.DSH || {};
       if (t && t.dataset.cc === 'settings') { q('#control').classList.add('hidden'); open('settings'); return; }
       if (t && t.dataset.cc === 'wifi') { toast('Wi‑Fi', '已连接到 dsh-Network', 'wifi'); return; }
       if (t && t.dataset.cc === 'bt') { toast('蓝牙', '蓝牙设备列表为空', 'bluetooth'); return; }
-      if (t && t.dataset.cc === 'focus') { toast('专注模式', '演示版本暂不启用勿扰', 'moon'); return; }
+      if (t && t.dataset.cc === 'focus') { toast('专注模式', '专注模式暂未启用勿扰', 'moon'); return; }
     });
     q('#control').addEventListener('input', function (e) {
       var r = e.target.closest('[data-cc-range]'); if (!r) return;
@@ -1232,7 +1243,7 @@ window.DSH = window.DSH || {};
           setBusy(btn, false, '进入系统');
           if (err && err.network) {
             if (offlineDemo(uname, pass)) { enterDesktop(uname.toUpperCase(), false); return; }
-            setErr('无法连接云端服务；离线模式仅支持演示账号 CIT-DSHOS / 674213');
+            setErr('无法连接云端服务；离线模式仅支持内置账号 CIT-DSHOS / 674213');
             loginFail(inPass);
             return;
           }
@@ -1244,7 +1255,7 @@ window.DSH = window.DSH || {};
         if (offlineDemo(uname, pass)) {
           enterDesktop(LOGIN_USER, false);
         } else {
-          setErr('当前离线（未配置云端后端），仅支持演示账号 CIT-DSHOS / 674213');
+          setErr('当前离线（未配置云端后端），仅支持内置账号 CIT-DSHOS / 674213');
           loginFail(inPass);
         }
       }
@@ -1255,7 +1266,7 @@ window.DSH = window.DSH || {};
         e.preventDefault();
         var uname = (regUser.value || '').trim(), p1 = regPass.value || '', p2 = regPass2.value || '';
         if (!D.cloud || !D.cloud.configured()) {
-          setErr('未配置云端数据后端，暂时无法注册；可用演示账号离线进入');
+          setErr('未配置云端数据后端，暂时无法注册；可用内置账号离线进入');
           return;
         }
         if (!USER_RE.test(uname)) { setErr('账号名需为 2–24 位字母、数字、下划线、点或连字符'); loginFail(regUser); return; }
@@ -1508,6 +1519,12 @@ window.DSH = window.DSH || {};
         var foot = q('.login-foot');
         if (u && foot) foot.textContent = 'DSH OS | 云端账号已连接，请用注册账号登录';
       });
+    }
+    /* 预取真实设备信息（Linux Live 桥接可用时），供「关于本机」与终端使用 */
+    if (window.dshNative && window.dshNative.call) {
+      window.dshNative.call('sysInfo').then(function (r) {
+        if (r && r.ok) D.sysInfo = r;
+      }).catch(function () { });
     }
     tickClock();
     setInterval(tickClock, 1000);

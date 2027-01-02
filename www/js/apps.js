@@ -867,7 +867,11 @@ window.DSH = window.DSH || {};
         date: function () { return new Date().toLocaleString('zh-CN', { dateStyle: 'full', timeStyle: 'medium' }); },
         whoami: function () { return 'dsh'; },
         echo: function (a) { return esc(a); },
-        uname: function () { return 'dsh-kernel 1.0.8 Web Edition'; },
+        uname: function () {
+          var si = D.sysInfo;
+          if (si && si.kernel) return 'dsh-kernel 1.0.8 (' + si.kernel + (si.distro ? ' · ' + si.distro : '') + (si.live ? ' · Live' : '') + ')';
+          return window.dshNative ? 'dsh-kernel 1.0.8 Linux Live' : 'dsh-kernel 1.0.8 Web Edition';
+        },
         uptime: function () { return 'up since ' + new Date().toLocaleDateString('zh-CN') + ', 1 user'; },
         about: function () { return 'dsh OS 1.0.8 — 一个住在浏览器里的桌面系统。'; },
         clear: function () { D.setHTML(out, ''); return null; },
@@ -886,12 +890,21 @@ window.DSH = window.DSH || {};
           D.os.setWallpaper(+a); return '<span class="t-green">已更换壁纸 #' + a + '</span>';
         },
         neofetch: function () {
+          var si = D.sysInfo || {};
+          var host = si.model ? ((si.vendor ? si.vendor + ' ' : '') + si.model) :
+            (window.dshNative ? 'Linux Live' : 'Browser Runtime');
+          var osLine = si.distro ? ('dsh OS 1.0.8 · ' + si.distro + (si.live ? ' (Live)' : '')) :
+            (window.dshNative ? 'dsh OS 1.0.8 (Linux Live)' : 'dsh OS 1.0.8 (Web)');
+          var kernel = si.kernel || 'dsh-kernel 1.0.8';
+          var cpu = si.cpu ? (si.cpu + (si.cores ? ' · ' + si.cores + ' 核' : '')) : '';
+          var mem = si.memTotalMB ? ((si.memTotalMB / 1024).toFixed(1) + ' GB') : '';
           return '<span class="t-blue">      .--.      </span>  <span class="t-green">dsh@dsos</span>\n' +
             '<span class="t-blue">     |o_o |     </span>  <span class="t-dim">----------------</span>\n' +
-            '<span class="t-blue">     |:_/ |     </span>  <span class="t-yellow">OS</span>: dsh OS 1.0.8 (Web)\n' +
-            '<span class="t-blue">    //   \\ \\    </span>  <span class="t-yellow">Host</span>: Browser Runtime\n' +
-            '<span class="t-blue">   (|     | )   </span>  <span class="t-yellow">Kernel</span>: dsh-kernel 1.0.8\n' +
-            '<span class="t-blue">   /\\_   _/`\\   </span>  <span class="t-yellow">Shell</span>: dsh-sh\n' +
+            '<span class="t-blue">     |:_/ |     </span>  <span class="t-yellow">OS</span>: ' + esc(osLine) + '\n' +
+            '<span class="t-blue">    //   \\ \\    </span>  <span class="t-yellow">Host</span>: ' + esc(host) + '\n' +
+            '<span class="t-blue">   (|     | )   </span>  <span class="t-yellow">Kernel</span>: ' + esc(kernel) + '\n' +
+            (cpu ? '<span class="t-blue">   /\\_   _/`\\   </span>  <span class="t-yellow">CPU</span>: ' + esc(cpu) + '\n' : '') +
+            (mem ? '                <span class="t-yellow">Memory</span>: ' + esc(mem) + '\n' : '') +
             '<span class="t-blue">   \\___)=(___/   </span>  <span class="t-yellow">Theme</span>: ' + (D.os.state.theme === 'dark' ? 'Dark' : 'Light') + '\n' +
             '                <span class="t-yellow">Apps</span>: ' + D.apps.length;
         },
@@ -1016,6 +1029,7 @@ window.DSH = window.DSH || {};
       var btState = { devices: [], loading: false, error: '' };
       var hwState = { items: [], summary: '', loading: false, error: '' };
       var persistState = { data: null, loading: false, error: '' };
+      var sysState = { data: D.sysInfo || null, loading: false, error: '' };
       var wpBusy = false;
       var cloudLogin = { msg: '', busy: false };
       function ncall(method) {
@@ -1182,7 +1196,7 @@ window.DSH = window.DSH || {};
             '</div>';
           if (cs.token) {
             html += '<div class="set-card">' +
-              '<div class="set-row"><div><div class="sr-t">云端账号</div><div class="sr-d">' + esc(cs.username) + ' · 已登录' + (cs.username.toUpperCase() === 'CIT-DSHOS' ? '（演示账号）' : '') + '</div></div><span class="hw-badge ok">已连接</span></div>' +
+              '<div class="set-row"><div><div class="sr-t">云端账号</div><div class="sr-d">' + esc(cs.username) + ' · 已登录' + (cs.username.toUpperCase() === 'CIT-DSHOS' ? '（内置账号）' : '') + '</div></div><span class="hw-badge ok">已连接</span></div>' +
               '<div class="set-row"><div><div class="sr-t">上次同步</div><div class="sr-d">' + (cs.lastSync ? esc(new Date(cs.lastSync).toLocaleString()) : '尚未同步') + '</div></div></div>' +
               '<div class="set-row"><div><div class="sr-t">自动同步</div><div class="sr-d">设置或壁纸变化后约 3 秒自动上传到云端</div></div><div class="switch ' + (cs.autoSync ? 'on' : '') + '" data-cl="autosync"></div></div>' +
               '<div class="set-row"><div><div class="sr-t">立即同步</div><div class="sr-d">上传本机设置与壁纸，或从云端恢复（恢复时保留本机已有图片）</div></div><div class="cl-btns"><button class="btn primary" data-cl="push">' + D.icon('cloud') + ' 上传到云端</button><button class="btn" data-cl="pull">' + D.icon('download') + ' 从云端恢复</button></div></div>' +
@@ -1190,7 +1204,7 @@ window.DSH = window.DSH || {};
               '</div>';
           } else {
             html += '<div class="set-card">' +
-              '<div class="set-row"><div><div class="sr-t">本机账号</div><div class="sr-d">' + (localName ? '离线/演示账号 ' + esc(localName) : '尚未登录账号') + ' · 设置与壁纸只保存在本机浏览器中，清除浏览器数据或重启 Live 系统后会丢失</div></div><span class="hw-badge warn">未连接云端</span></div>' +
+              '<div class="set-row"><div><div class="sr-t">本机账号</div><div class="sr-d">' + (localName ? '本机账号 ' + esc(localName) : '尚未登录账号') + ' · 设置与壁纸只保存在本机浏览器中，清除浏览器数据或重启 Live 系统后会丢失</div></div><span class="hw-badge warn">未连接云端</span></div>' +
               '<div class="cl-form cl-form-col"><input class="cl-input" data-cl="user" type="text" spellcheck="false" placeholder="云端账号名（登录或注册）" value="' + esc(localName && localName.toUpperCase() !== 'CIT-DSHOS' ? localName : '') + '">' +
               '<input class="cl-input" data-cl="pass" type="password" placeholder="密码（至少 6 位）">' +
               '<div class="cl-btns"><button class="btn primary" data-cl="login">登录云端</button><button class="btn" data-cl="register">注册新账号并绑定</button></div></div>' +
@@ -1212,15 +1226,29 @@ window.DSH = window.DSH || {};
           '<div class="set-row"><div><div class="sr-t">退出登录</div><div class="sr-d">清除登录状态，返回账号登录页；崩溃自愈重启后也会按它决定回到桌面还是登录页</div></div><button class="btn" data-act="logout">退出登录</button></div>' +
           '<div class="set-row"><div><div class="sr-t">系统恢复</div><div class="sr-d">打开崩溃恢复界面：正常启动、安全模式、重置设置或复制诊断信息</div></div><button class="btn" data-act="recovery">' + D.icon('power') + ' 打开恢复界面</button></div>' +
           '<div class="set-row"><div><div class="sr-t">重置所有设置</div><div class="sr-d">恢复默认外观、壁纸与 Dock（我的图片图库会保留）</div></div><button class="btn" data-act="reset">重置</button></div></div>';
-        return '<h2>关于本机</h2><div class="set-sub">dsh OS 1.0.8 · Web Edition</div>' +
-          '<div class="about-hero"><div class="ah-logo">' + D.logo('#0a84ff') + '</div><h1>dsh OS</h1><p>版本 1.0.8（内部版本 26A001）</p></div>' +
-          '<div class="about-specs">' +
-          '<div class="spec-row"><span>芯片</span><b>dsh Engine (Web Runtime)</b></div>' +
-          '<div class="spec-row"><span>内存</span><b>浏览器可用内存</b></div>' +
-          '<div class="spec-row"><span>启动磁盘</span><b>Macintosh HD</b></div>' +
-          '<div class="spec-row"><span>显示屏</span><b>' + screen.width + ' × ' + screen.height + '</b></div>' +
-          '<div class="spec-row"><span>序列号</span><b>DSH-OS-2026-001</b></div></div>' +
-          '<button class="btn primary" data-act="about">' + D.icon('info') + ' 更多信息…</button>';
+        if (cat === 'about') {
+          var sd = sysState.data || {};
+          var isLinux = sd.platform === 'linux';
+          var edition = isLinux ? 'Linux Live Edition' : 'Web Edition';
+          var rows = [];
+          rows.push(['芯片', sd.cpu ? (sd.cpu + (sd.cores ? ' · ' + sd.cores + ' 核' : '')) :
+            (nativeBridge ? (sysState.loading ? '正在读取…' : '未知') : 'dsh Engine (Web Runtime)')]);
+          if (sd.memTotalMB) rows.push(['内存', (sd.memTotalMB / 1024).toFixed(1) + ' GB（可用 ' + (sd.memAvailMB / 1024).toFixed(1) + ' GB）']);
+          else rows.push(['内存', nativeBridge ? (sysState.loading ? '正在读取…' : '未知') : '浏览器可用内存']);
+          if (sd.diskTotalGB) rows.push(['启动磁盘', (sd.live ? 'Live ISO · ' : '') + sd.diskTotalGB + ' GB（可用 ' + sd.diskFreeGB + ' GB）']);
+          else rows.push(['启动磁盘', 'Macintosh HD']);
+          rows.push(['显示屏', screen.width + ' × ' + screen.height]);
+          if (sd.kernel) rows.push(['内核', sd.kernel]);
+          if (sd.model || sd.vendor) rows.push(['机型', ((sd.vendor || '') + ' ' + (sd.model || '')).trim()]);
+          rows.push(['序列号', 'DSH-OS-2026-001']);
+          return '<h2>关于本机</h2><div class="set-sub">dsh OS 1.0.8 · ' + edition + '</div>' +
+            '<div class="about-hero"><div class="ah-logo">' + D.logo('#0a84ff') + '</div><h1>dsh OS</h1><p>版本 1.0.8（内部版本 26A001）</p></div>' +
+            '<div class="about-specs">' + rows.map(function (r) {
+              return '<div class="spec-row"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
+            }).join('') + '</div>' +
+            '<button class="btn primary" data-act="about">' + D.icon('info') + ' 更多信息…</button>';
+        }
+        return '';
       }
       function updateSeg() {
         qa('[data-seg] button', main).forEach(function (b) {
@@ -1234,6 +1262,7 @@ window.DSH = window.DSH || {};
         if (cat === 'bluetooth' && nativeBridge) { loadBt(); }
         if (cat === 'storage' && nativeBridge) { loadPersistence(); }
         if (cat === 'hardware' && nativeBridge) { loadHardware(); }
+        if (cat === 'about' && nativeBridge) { loadSysInfo(); }
       }
       function checkNet() {
         ncall('netCheck').then(function (r) {
@@ -1307,6 +1336,15 @@ window.DSH = window.DSH || {};
           hwState.loading = false; hwState.error = String(e);
           if (activeCat === 'hardware') { D.setHTML(main, pane('hardware')); updateSeg(); }
         });
+      }
+      function loadSysInfo() {
+        if (!nativeBridge || sysState.loading || sysState.data) return;
+        sysState.loading = true;
+        ncall('sysInfo').then(function (r) {
+          sysState.loading = false;
+          if (r && r.ok) { sysState.data = r; D.sysInfo = r; }
+          if (activeCat === 'about') { D.setHTML(main, pane('about')); updateSeg(); }
+        }).catch(function () { sysState.loading = false; });
       }
       var activeCat = 'appearance';
       show('appearance');
@@ -1955,12 +1993,13 @@ window.DSH = window.DSH || {};
     render: function () {
       return '<div class="about-mac"><div class="about-card">' +
         '<div class="ac-logo">' + D.logo('#0a84ff') + '</div><h1>dsh OS</h1>' +
-        '<div class="ac-ver">版本 1.0.8 · Web Edition</div>' +
+        '<div class="ac-ver">版本 1.0.8 · <span data-ab-edition>Web Edition</span></div>' +
         '<div class="about-specs">' +
-        '<div class="spec-row"><span>芯片</span><b>dsh Engine</b></div>' +
-        '<div class="spec-row"><span>内存</span><b>Browser Runtime</b></div>' +
-        '<div class="spec-row"><span>启动磁盘</span><b>Macintosh HD</b></div>' +
+        '<div class="spec-row"><span>芯片</span><b data-ab-cpu>dsh Engine</b></div>' +
+        '<div class="spec-row"><span>内存</span><b data-ab-mem>Browser Runtime</b></div>' +
+        '<div class="spec-row"><span>启动磁盘</span><b data-ab-disk>Macintosh HD</b></div>' +
         '<div class="spec-row"><span>显示屏</span><b>' + screen.width + ' × ' + screen.height + '</b></div>' +
+        '<div class="spec-row"><span>内核</span><b data-ab-kernel>—</b></div>' +
         '<div class="spec-row"><span>构建</span><b>2026.11</b></div></div>' +
         '<div style="display:flex;gap:8px;justify-content:center">' +
         '<button class="btn primary" data-ab="settings">系统设置…</button>' +
@@ -1968,6 +2007,35 @@ window.DSH = window.DSH || {};
         '</div></div>';
     },
     init: function (win) {
+      function fill(r) {
+        if (!r || !r.ok) return;
+        if (r.platform === 'linux') {
+          var e1 = win.body.querySelector('[data-ab-edition]'); if (e1) e1.textContent = 'Linux Live Edition';
+        }
+        if (r.cpu) {
+          var e2 = win.body.querySelector('[data-ab-cpu]');
+          if (e2) e2.textContent = r.cpu + (r.cores ? ' · ' + r.cores + ' 核' : '');
+        }
+        if (r.memTotalMB) {
+          var e3 = win.body.querySelector('[data-ab-mem]');
+          if (e3) e3.textContent = (r.memTotalMB / 1024).toFixed(1) + ' GB · 可用 ' + (r.memAvailMB / 1024).toFixed(1) + ' GB';
+        }
+        if (r.diskTotalGB) {
+          var e4 = win.body.querySelector('[data-ab-disk]');
+          if (e4) e4.textContent = (r.live ? 'Live ISO · ' : '') + r.diskTotalGB + ' GB（可用 ' + r.diskFreeGB + ' GB）';
+        }
+        if (r.kernel) {
+          var e5 = win.body.querySelector('[data-ab-kernel]');
+          if (e5) e5.textContent = r.kernel + (r.distro ? ' · ' + r.distro : '');
+        }
+      }
+      if (D.sysInfo) fill(D.sysInfo);
+      else if (window.dshNative && window.dshNative.call) {
+        window.dshNative.call('sysInfo').then(function (r) {
+          if (r && r.ok) { D.sysInfo = r; }
+          fill(r);
+        }).catch(function () { });
+      }
       win.body.addEventListener('click', function (e) {
         var b = e.target.closest('[data-ab]'); if (!b) return;
         if (b.dataset.ab === 'settings') D.os.open('settings');

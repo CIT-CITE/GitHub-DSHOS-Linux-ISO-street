@@ -438,8 +438,88 @@ def hardware_check():
     return {"ok": True, "items": items, "summary": summary, "warn": warn}
 
 
+def sys_info():
+    """真实设备信息：CPU / 内存 / 磁盘 / 内核 / 发行版 / 主机名（Linux Live 系统）。"""
+    info = {"ok": True, "live": False}
+    try:
+        info["hostname"] = os.uname().nodename if hasattr(os, "uname") else ""
+    except Exception:
+        info["hostname"] = ""
+    try:
+        u = os.uname()
+        info["kernel"] = "%s %s" % (u.sysname, u.release)
+        info["arch"] = u.machine
+    except Exception:
+        info["kernel"] = ""
+        info["arch"] = ""
+    try:
+        with open("/etc/os-release", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("PRETTY_NAME="):
+                    info["distro"] = line.split("=", 1)[1].strip().strip('"')
+                    break
+    except OSError:
+        info["distro"] = ""
+    info.setdefault("distro", "")
+    cpu = ""
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.lower().startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+    except OSError:
+        pass
+    info["cpu"] = cpu
+    try:
+        info["cores"] = os.cpu_count() or 0
+    except Exception:
+        info["cores"] = 0
+
+    def mem_mb(key):
+        try:
+            with open("/proc/meminfo", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line.startswith(key + ":"):
+                        return int(line.split()[1]) // 1024
+        except Exception:
+            pass
+        return 0
+
+    info["memTotalMB"] = mem_mb("MemTotal")
+    info["memAvailMB"] = mem_mb("MemAvailable") or mem_mb("MemFree")
+    try:
+        st = os.statvfs("/")
+        info["diskTotalGB"] = round(st.f_blocks * st.f_frsize / 1073741824.0, 1)
+        info["diskFreeGB"] = round(st.f_bavail * st.f_frsize / 1073741824.0, 1)
+    except Exception:
+        info["diskTotalGB"] = 0
+        info["diskFreeGB"] = 0
+    try:
+        with open("/proc/cmdline", encoding="utf-8", errors="replace") as f:
+            info["live"] = "boot=live" in f.read()
+    except OSError:
+        pass
+    for path, key in (("/sys/class/dmi/id/sys_vendor", "vendor"),
+                      ("/sys/class/dmi/id/product_name", "model")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                info[key] = f.read().strip()
+        except OSError:
+            pass
+    try:
+        with open("/proc/uptime", encoding="utf-8", errors="replace") as f:
+            info["uptimeSec"] = int(float(f.read().split()[0]))
+    except Exception:
+        info["uptimeSec"] = 0
+    info["platform"] = "linux" if hasattr(os, "uname") else "other"
+    return info
+
+
 def native_call(method, args):
     args = args or []
+    if method == "sysInfo":
+        return sys_info()
     if method == "wifiStatus":
         return wifi_status()
     if method == "wifiScan":
