@@ -559,42 +559,29 @@ window.DSH = window.DSH || {};
       if (id === 'launchpad') showLaunchpad();
       else open(id);
     });
-    /* Dock 放大效果：缓存图标中心坐标避免每帧 getBoundingClientRect 强制回流；
-       每帧向目标值插值（不再用会被 pointermove 反复重置的 CSS transition），
-       既跟手又平滑，无拖尾；rAF 合并高频事件，显著降低软件渲染下的延迟 */
-    var dockItems = [], dockCenters = [], dockCur = [], dockTarget = [], dockRaf = 0;
+    /* Dock 放大效果：缓存图标中心坐标避免每帧强制回流；rAF 合并高频事件；
+       缩放目标值交给 70ms 短过渡由合成器插值（不每帧重绘图标内容），
+       既跟手又明显减轻软件渲染的负担 */
+    var dockItems = [], dockCenters = [], dockRaf = 0, dockX = 0, dockLast = [];
     function cacheDockLayout() {
       dockItems = qa('.dock-item', dock);
       dockCenters = dockItems.map(function (it) {
         var r = it.getBoundingClientRect();
         return r.left + r.width / 2;
       });
-      dockCur = dockItems.map(function () { return 1; });
-      dockTarget = dockItems.map(function () { return 1; });
+      dockLast = [];
     }
-    function dockFrame() {
+    function applyDockMagnify() {
       dockRaf = 0;
-      var active = false;
       for (var i = 0; i < dockItems.length; i++) {
-        var t = dockTarget[i], c = dockCur[i];
-        if (t === c) continue;
-        var n = c + (t - c) * 0.32;
-        if (Math.abs(t - n) < 0.003) n = t;
-        dockCur[i] = n;
-        var it = dockItems[i];
-        it.style.transform = n <= 1.004 ? '' :
-          'scale(' + n.toFixed(3) + ') translateY(' + (-(n - 1) * 18).toFixed(1) + 'px)';
-        if (n !== t) active = true;
+        var dist = Math.abs(dockX - dockCenters[i]);
+        var scale = 1 + 0.62 * Math.max(0, 1 - dist / 130);
+        if (scale < 1.004) scale = 1;
+        if (dockLast[i] === scale) continue;
+        dockLast[i] = scale;
+        dockItems[i].style.transform = scale === 1 ? '' :
+          'scale(' + scale.toFixed(3) + ') translateY(' + (-(scale - 1) * 18).toFixed(1) + 'px)';
       }
-      if (active) dockRaf = requestAnimationFrame(dockFrame);
-    }
-    function setDockTargets(x) {
-      for (var i = 0; i < dockItems.length; i++) {
-        var dist = Math.abs(x - dockCenters[i]);
-        var s = 1 + 0.62 * Math.max(0, 1 - dist / 130);
-        dockTarget[i] = s < 1.004 ? 1 : s;
-      }
-      if (!dockRaf) dockRaf = requestAnimationFrame(dockFrame);
     }
     dock.addEventListener('pointerenter', function () {
       if (state.magnify) cacheDockLayout();
@@ -602,12 +589,13 @@ window.DSH = window.DSH || {};
     dock.addEventListener('pointermove', function (e) {
       if (!state.magnify) return;
       if (!dockItems.length || !dockItems[0].isConnected) cacheDockLayout();
-      setDockTargets(e.clientX);
+      dockX = e.clientX;
+      if (!dockRaf) dockRaf = requestAnimationFrame(applyDockMagnify);
     });
     dock.addEventListener('pointerleave', function () {
-      if (!dockItems.length || dockItems.length !== dockTarget.length) return;
-      for (var i = 0; i < dockTarget.length; i++) dockTarget[i] = 1;
-      if (!dockRaf) dockRaf = requestAnimationFrame(dockFrame);
+      if (dockRaf) { cancelAnimationFrame(dockRaf); dockRaf = 0; }
+      dockLast = [];
+      dockItems.forEach(function (it) { it.style.transform = ''; });
     });
     window.addEventListener('resize', function () { dockItems = []; });
     dock.addEventListener('contextmenu', function (e) {
